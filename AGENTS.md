@@ -26,8 +26,9 @@ This repository develops **`atlas`** — a focused skill family and unified `atl
 
 ## Skill & Token Discipline
 - Keep `SKILL.md` files terse and operational; do not repeat global conventions inside sub-skills.
+- Put schema fields, lifecycle transitions, and required trigger rules into `atlas --help` and actionable CLI validation errors rather than prose tables inside `SKILL.md`.
 - Source layout may nest skills under `skills/<skill-name>/SKILL.md`, but installation must stay flat (`~/.agents/skills/<skill-name>/SKILL.md`) for Codex and Antigravity compatibility.
 - Skills invoke `atlas` from `PATH` — never hardcode relative paths like `../cli/`.
 
 ## Pointer
-- Read **`CONVENTIONS.md`** before drafting any skill, data format, or CLI subcommand. It defines the stable core (domains & plain-text storage, explicit non-goals, typed IDs, tiered gates & CLI-enforced mutation rules, mechanical visibility signals, human ergonomics, external worker boundary, CLI surface) and lists deliberately open decisions.
+- Read **`CONVENTIONS.md`** before drafting any skill, data format, or CLI subcommand. It defines the stable core (domains with path-free Compass, plain-text VCS vs. local receipt-cache split, explicit non-goals, typed IDs, tiered gates & two-tier CLI validation, mechanical visibility signals, human ergonomics, external worker boundary, CLI surface) and lists deliberately open decisions.

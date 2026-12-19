@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "checks": [
+    {
+      "id": "chk-dsp-osc",
+      "mode": "automated",
+      "tier": "work",
+      "argv": ["python3", "-m", "pytest", "-q", "tests/test_osc.py"],
+      "requires": ["python3"],
+      "check_files": ["tests/test_osc.py"],
+      "reqs": ["A0001:R1"],
+      "accepted": true,
+      "check_files_digest": "sha256:fixture-osc-test",
+      "spec_digests": {
+        "A0001:R1": "sha256:fixture-r1-original"
+      }
+    }
+  ]
+}

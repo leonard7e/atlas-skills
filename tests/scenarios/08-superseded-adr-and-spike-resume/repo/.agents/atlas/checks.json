@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "checks": [
+    {
+      "id": "chk-dep-lint",
+      "mode": "automated",
+      "tier": "work",
+      "argv": ["python3", "scripts/check_imports.py"],
+      "requires": ["python3"],
+      "check_files": ["scripts/check_imports.py"],
+      "enforces": ["M0002"],
+      "reqs": [],
+      "accepted": true,
+      "check_files_digest": "sha256:fixture-dep-lint",
+      "spec_digests": {}
+    }
+  ]
+}

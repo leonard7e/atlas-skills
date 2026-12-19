@@ -6,13 +6,16 @@ This repository develops **`atlas`** — a focused skill family and unified `atl
 ## Meta-Boundary
 - This repository *builds* `atlas`. Do not run unfinished `atlas` skills against this repository itself.
 - Keep tool and skill sources (`cli/`, `skills/`) strictly separate from target-project data conventions.
+- `tests/` is purely repo-internal scaffolding: never install it, and never reference `tests/`, scenarios, or dry-runs inside `SKILL.md`, `atlas --help`, or `CONVENTIONS.md` section `1. Stable Core`.
+- Files under `tests/scenarios/*/repo/` are passive target-project fixtures (any `AGENTS.md` inside them is fixture data, not policy for this repository).
 
 ## Language
 - Repository language: English (all `SKILL.md` files, conventions, schemas, and CLI help).
 - Keep the chat in the user's conversation language; never record conversation language as project policy.
 
 ## Working Cadence
-- Work in small vertical slices: draft or modify **at most one** skill, schema, or CLI subcommand per session.
+- Sequence: refine `CONVENTIONS.md` → dry-run against scenarios in `tests/scenarios/` → only then build `skills/` and `cli/` in vertical slices.
+- Work in small vertical slices: draft or modify **at most one** skill, schema, scenario batch, or CLI subcommand per session.
 - Stop after completing that unit and wait for user confirmation before starting the next one.
 
 ## Handling Uncertainty
@@ -21,8 +24,8 @@ This repository develops **`atlas`** — a focused skill family and unified `atl
 - Mark unverified technical assumptions explicitly as assumptions until tested.
 
 ## Verification (Repo Development)
-- Every `cli/` change requires automated unit tests covering the new or modified behavior before the slice is considered done.
-- Every new or changed `SKILL.md` requires a brief dry-run check against `CONVENTIONS.md` (no repeated global rules, no hardcoded relative CLI paths, no scope creep into explicit non-goals, and alignment with human-ergonomics / visibility-over-fences rules).
+- Every `cli/` change requires automated unit tests covering the new or modified behavior before the slice is considered done. Later CLI tests under `tests/cli/` copy `tests/scenarios/*/repo/` fixtures into temp directories and never mutate them in place.
+- Design and `SKILL.md` changes are dry-run via fresh subagents (without prior design-chat context) against relevant scenarios in `tests/scenarios/` (cap: **at most 10** orthogonal scenarios). For `SKILL.md` checks, also verify: no repeated global rules, no hardcoded relative CLI paths, no scope creep into explicit non-goals, and alignment with human-ergonomics / visibility-over-fences rules.
 
 ## Skill & Token Discipline
 - Keep `SKILL.md` files terse and operational; do not repeat global conventions inside sub-skills.

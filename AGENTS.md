@@ -22,7 +22,7 @@ This repository develops **`atlas`** — a focused skill family and unified `atl
 
 ## Verification (Repo Development)
 - Every `cli/` change requires automated unit tests covering the new or modified behavior before the slice is considered done.
-- Every new or changed `SKILL.md` requires a brief dry-run check against `CONVENTIONS.md` (no repeated global rules, no hardcoded relative CLI paths, no scope creep into explicit non-goals).
+- Every new or changed `SKILL.md` requires a brief dry-run check against `CONVENTIONS.md` (no repeated global rules, no hardcoded relative CLI paths, no scope creep into explicit non-goals, and alignment with human-ergonomics / visibility-over-fences rules).
 
 ## Skill & Token Discipline
 - Keep `SKILL.md` files terse and operational; do not repeat global conventions inside sub-skills.
@@ -30,4 +30,4 @@ This repository develops **`atlas`** — a focused skill family and unified `atl
 - Skills invoke `atlas` from `PATH` — never hardcode relative paths like `../cli/`.
 
 ## Pointer
-- Read **`CONVENTIONS.md`** before drafting any skill, data format, or CLI subcommand. It defines the stable core (domains, explicit non-goals, typed IDs, mutation rules, external worker boundary, CLI surface) and lists deliberately open decisions.
+- Read **`CONVENTIONS.md`** before drafting any skill, data format, or CLI subcommand. It defines the stable core (domains & plain-text storage, explicit non-goals, typed IDs, tiered gates & CLI-enforced mutation rules, mechanical visibility signals, human ergonomics, external worker boundary, CLI surface) and lists deliberately open decisions.

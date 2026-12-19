@@ -1,34 +1,36 @@
 # Atlas Conventions
 
-`convention-version: 0.5-draft`
+`convention-version: 0.6-draft`
 
-This document is the repo-time design contract for **`atlas`**. It defines a hard, self-consistent core — **only durable, ID-addressed project state and verification against it** — and separates stable foundations from deliberately open decisions.
+This document is the repo-time design contract for **`atlas`**. It defines a lean, self-consistent core — **durable, ID-addressed project state in plain text and practical verification against it** — and separates stable foundations from deliberately open decisions.
 
 At runtime in target projects, the stable rules from this document live in the core `atlas` skill (and lean `ref/` files) — never duplicated across sub-skills.
 
 ## 1. Stable Core
 
-### 1.1 Logical Domains (Storage-Agnostic)
+### 1.1 Logical Domains & Storage Contract
 
-Target projects store durable Atlas state under `.agents/` across five logical domains plus thin check references (physical storage backend is decided in `## Open Decisions`):
+Target projects store durable Atlas state under `.agents/` as **human-readable plain-text files** tracked in the project's VCS (exact text format is decided in `## Open Decisions`). Plain text is the sole source of truth: diffable in reviews, mergeable across branches, and directly readable by humans without running the CLI. Binary databases (such as SQLite) are not used as project state.
 
-* **Compass** — Domain "what & why": requirements (`A####`, `A####:R#`), acceptance criteria, and verified coverage.
+Domains are **progressive (opt-in)**: a project activates only the domains it needs; unused domains stay silent in status output and agent prompts.
 
-* **Architecture** — Structural "how": system map (`depends-on` / `forbids`), modules (`M####`), boundary contracts (`K####`), and decision records (`D####`).
+* **Compass** — Domain "what & why": areas (`A####`, optional owned `paths`), requirements (`A####:R#`), acceptance criteria, and receipt-backed coverage.
 
-* **Knowledge** — AI documentation: sourced facts (`external` with `source`, `observed` with `reproduce`) and internal `runbook`s (`<topic>`).
+* **Architecture** — Structural "how": system map (`depends-on` / `forbids`), modules (`M####`, declaring owned `paths` globs), boundary contracts (`K####`), and decision records (`D####`).
 
-* **Tracker** — Persistent findings (`I####` issues) and human-initiated directions (`P####` proposals).
+* **Knowledge** — AI documentation: sourced facts (`external` with `source` + optional version/date anchor, `observed` with `reproduce` + optional `vcs_rev`/date anchor) and internal `runbook`s (`<topic>`).
+
+* **Tracker** — Persistent findings (`I####` issues with minimal priority `blocker | normal | low`) and optional human-initiated directions (`P####` proposals).
 
 * **Roadmap** *(optional)* — Cross-cutting delivery stages (`S#`) linking Compass and Architecture IDs.
 
-* **Checks & Receipts** — Thin pointers from check IDs to existing project commands plus recorded pass/fail/blocked receipts (never a custom test runner).
+* **Checks & Receipts** — Thin pointers from check IDs to existing project commands plus content-hash-bound pass/fail/blocked receipts (never a custom test runner).
 
 In the target project's existing `AGENTS.md`, Atlas only maintains a minimal 1-line pointer and the repository language — never the project's general constitution.
 
 ### 1.2 Explicit Non-Goals (Kept Outside Atlas)
 
-To prevent scope creep and token bloat, the following concerns are **explicitly outside Atlas**:
+To prevent scope creep, false-positive friction, and token bloat, the following concerns are **explicitly outside Atlas**:
 
 * **Delegation & harness mechanics:** No Atlas delegation skill, no platform worker profiles (OpenCode, Codex, Pi), no MCP encapsulation, and no sandbox-specific workarounds.
 
@@ -36,58 +38,72 @@ To prevent scope creep and token bloat, the following concerns are **explicitly 
 
 * **General project setup & code style:** Tech stack, formatters, linters, style elicitation, and CI strategy belong to the project's own `AGENTS.md`, not Atlas.
 
-* **Session & Git craft:** Ephemeral plans, tasklists, debugging notes, and commit/branch conventions stay in the session or normal repo rules — never in `.agents/`.
+* **Session & VCS craft:** Ephemeral plans, tasklists, debugging notes, and commit/branch conventions stay in the session or normal repo rules — never in `.agents/`.
 
 * **Test orchestration:** Complex test matrices and build pipelines belong in project scripts (`justfile`, `Makefile`, CI), referenced by Atlas only as single commands.
+
+* **Adversarial policy engine:** No tamper-detection suites, blocking file-path fences, or rigid entry quotas. Atlas treats coding agents as forgetful, shortcut-prone juniors — not malicious attackers — favoring crisp mechanical visibility over brittle blockades.
 
 ### 1.3 Typed IDs & Slugs
 
 IDs are deterministic (generated via `atlas next-id`, never guessed), **immutable**, and **never reused**. Uniform 4-digit padding prevents LLM format drift:
 
-| Domain | Entity | Pattern | Example | 
-| ----- | ----- | ----- | ----- | 
-| Compass | Area | `A####` | `A0001` | 
-| Compass | Requirement | `A####:R#` | `A0001:R3` | 
-| Architecture | Module | `M####` | `M0001` | 
-| Architecture | Contract (boundary) | `K####` | `K0001` | 
-| Architecture | Decision Record | `D####` | `D0001` | 
-| Tracker | Issue (problem/drift) | `I####` | `I0007` | 
-| Tracker | Proposal (direction/idea) | `P####` | `P0012` | 
-| Roadmap | Cross-cutting Stage | `S#` | `S1` | 
-| Knowledge | Topic | kebab-case slug | `faust-runtime` | 
+| Domain | Entity | Pattern | Example |
+| ----- | ----- | ----- | ----- |
+| Compass | Area | `A####` | `A0001` |
+| Compass | Requirement | `A####:R#` | `A0001:R3` |
+| Architecture | Module | `M####` | `M0001` |
+| Architecture | Contract (boundary) | `K####` | `K0001` |
+| Architecture | Decision Record | `D####` | `D0001` |
+| Tracker | Issue (problem/drift) | `I####` | `I0007` |
+| Tracker | Proposal *(optional)* | `P####` | `P0012` |
+| Roadmap | Cross-cutting Stage | `S#` | `S1` |
+| Knowledge | Topic | kebab-case slug | `faust-runtime` |
 
-### 1.4 Ownership, Human Gates & Lifecycles
+**Branch & concurrency note:** Sequential IDs (`atlas next-id`) are optimized for single-main / orchestrator workflows. When concurrent branches or worktrees mint IDs in parallel, `atlas lint` detects duplicate IDs on merge so collisions are caught deterministically before integration.
 
-Bottom-up, agents report and draft; top-down, the user decides target state and confirms proof.
+### 1.4 Ownership, Risk-Tiered Human Gates & Lifecycles
 
-| Entity | Lifecycle States | Who Initiates / Edits | Human Gate | 
-| ----- | ----- | ----- | ----- | 
-| **Requirement / Bearing** | `draft → active → retired` | User decides; agent drafts | Confirmation required to activate or amend | 
-| **Coverage** | `observed → verified` | Agent proposes after executed check | User confirms promotion to `verified` | 
-| **Architecture (`M`, `K`, `D`)** | `proposed → accepted → superseded` | User decides; agent drafts | Confirmation required; never mutated silently | 
-| **Knowledge** | `current | stale` | Agent adds/refreshes with `source` or `reproduce` | Fact-gate runs before architecture decisions and coding | 
-| **Issue (`I####`)** | `open → triaged → resolved | wontfix` | Agent or human (evidence required) | User triages and confirms close | 
-| **Proposal (`P####`)** | `open → accepted | deferred | rejected` | **Human-initiated only** | Agents never invent, suggest, or file `P####` on their own | 
+Bottom-up, agents report and draft; top-down, the user decides target state and confirms subjective proof.
 
-### 1.5 Mutation Rules (Managed Repositories)
+Atlas explicitly balances **approval fatigue** against **silent drift**: hard human gates apply only where mistakes are durable and costly (target state, initial check bindings, and manual proof); everything else relies on compact mechanical visibility rather than repetitive yes/no prompts.
 
-No ad-hoc edits to `.agents/`. Mutations follow strict paths based on whether they change **target state** or **evidence**:
+| Entity | Lifecycle States | Who Initiates / Edits | Human Gate |
+| ----- | ----- | ----- | ----- |
+| **Requirement / Bearing** | `draft → active → retired` | User decides; agent drafts | Confirmation required to activate, amend, or retire |
+| **Coverage** | `unverified → observed → verified → stale` | Automated via receipts; agent proposes initial check binding | **Tiered:** human confirms *initial* check-to-AC binding and `manual` layers; passing receipts on an **unchanged** accepted automated check restore/keep `verified` automatically; if check files changed since acceptance, CLI flags `⚠ check files modified` and holds promotion at `observed` until confirmed in close-out |
+| **Architecture (`M`, `K`, `D`)** | `proposed → accepted → superseded` | User decides; agent drafts | Confirmation required; never mutated silently |
+| **Knowledge** | `current \| stale` | Agent adds/refreshes with `source` or `reproduce` | Fact-gate runs before architecture decisions and coding; no approval needed for sourced refreshes unless target state breaks |
+| **Issue (`I####`)** | `open → triaged → resolved \| wontfix` | Agent or human (evidence required) | User triages and confirms close (batched at close-out) |
+| **Proposal (`P####`)** *(optional)* | `open → accepted \| deferred \| rejected` | **Human-initiated only** | Agents never invent, suggest, or file `P####` on their own |
 
-* **No silent target-state edits:** During coding or auditing, agents never mutate Compass (`A`/`R`), Architecture (`M`/`K`/`D`), or Roadmap (`S`) directly. Any conflict with reality becomes an evidence-backed `I####` first.
+**Checkpoint batching:** Normal work against already-active target state needs **zero** pre-work approval and at most **one** compact close-out checkpoint. Work changing target state uses at most **two** checkpoints: a brief target-state check up front and the close-out summary at the end.
 
-* **Authorized triggers for target-state changes:** Target state changes only from:
+### 1.5 Mutation Rules & CLI Enforcement
+
+Process guardrails are **enforced by the `atlas` CLI**, not left to LLM prompt discipline alone:
+
+* **CLI-mediated writes + automatic lint:** Agents mutate `.agents/` through validating `atlas` CLI commands (never ad-hoc raw edits). Every write validates schema, trigger metadata, and ID uniqueness, and runs `atlas lint` automatically before succeeding. Humans may still inspect or hand-edit plain-text files directly and validate via `atlas lint`.
+
+* **No silent target-state edits:** During coding or auditing, agents never mutate Compass (`A`/`R`), Architecture (`M`/`K`/`D`), or Roadmap (`S`) silently. Unresolved conflicts discovered outside the current scope become an evidence-backed `I####`.
+
+* **Direct human amendment (no ticket detour):** When the user explicitly requests or agrees to a target-state change in conversation, the agent applies it directly at the next checkpoint (trigger `user-direct`) — never forcing a synthetic `I####` create → triage → close loop.
+
+* **Authorized triggers for target-state changes:** Every target-state mutation records one of:
 
   1. a triaged **`I####`** (bottom-up finding),
 
   2. an accepted human **`P####`** (planned direction), or
 
-  3. an **explicit direct user amendment request** — always with human confirmation before writing.
+  3. **`user-direct`** (explicit direct user request/confirmation in session).
 
-* **Traceability:** Target-state changes record their triggering ID (`I####` / `P####`) when applicable; semantic changes supersede or retire old IDs rather than silently rewriting meaning.
+* **Traceability:** Semantic changes supersede or retire old IDs rather than silently rewriting meaning.
 
-* **Evidence updates use proof gates, not tickets:** `Knowledge` updates require `source` or executed `reproduce`; `Coverage` promotes only after executed `atlas run-checks` plus user confirmation. If a refreshed fact breaks target state, raise `I####` instead of editing target state.
+* **Evidence updates use proof gates, not tickets:** `Knowledge` updates require `source` or executed `reproduce` grounded in actual work (no speculative note dumps). `Coverage` updates via `atlas run-checks` receipts per the tiered gate rules in `1.4`. If a refreshed fact breaks target state, raise `I####` instead of editing target state.
 
-* **Main-session write boundary:** Only the main session mutates `.agents/`, and every mutation ends with `atlas lint`.
+* **Explicit Spike / Exploration path:** Exploratory prototyping requires no Atlas ceremony as long as active target state in `.agents/` remains untouched. New `M`/`K`/`D` or `A`/`R` entries are drafted only when consolidating a proven approach.
+
+* **Main-session write boundary:** Only the main session mutates `.agents/`.
 
 ### 1.6 External Worker Boundary (Harness-Agnostic)
 
@@ -99,7 +115,7 @@ Atlas does not manage workers, but any external worker (Pi, OpenCode, Codex) can
 
 * **Main-session proof:** A worker report is never verification; `atlas run-checks`, acceptance, and state updates always run in the main session.
 
-### 1.7 Checks & External Scripts Contract
+### 1.7 Checks, Receipts & Mechanical Visibility
 
 External test scripts and programs (e.g., `pytest` runners, headless host/DAW wrappers) stay in the project repo (`scripts/`, `tests/`) and plug into Atlas through a thin interface:
 
@@ -109,13 +125,25 @@ External test scripts and programs (e.g., `pytest` runners, headless host/DAW wr
 
 * **Evidence layers & tiers:** Each check declares its evidence `layer` (e.g., `unit`, `core-offline`, `external-host`, `manual`) and `tier` (e.g., `work`, `release`). A `pass` on a lower layer never promotes a higher-layer or manual requirement to `verified`.
 
-* **Workspace hygiene & artifacts:** Check runs must not mutate tracked repo files. Failure artifacts (logs, dumps, rendered outputs) go to git-ignored paths only; on `fail`, the wrapper outputs a compact summary plus artifact path to protect session context.
+* **Content-hash-bound receipts & automatic staleness:** Every receipt records content hashes of the relevant files (owning module/area `paths` and bound `check_files`), plus an optional `vcs_rev` for traceability. When any hashed file changes — including uncommitted working-tree edits — dependent `verified` coverage degrades deterministically to `stale` until re-checked, without VCS-specific dirty-tree logic.
+
+* **Visibility over hard fences (CLI close-out signals):** Rather than blocking healthy refactors with rigid locks, the CLI produces a compact, objective close-out summary directly from changed paths (via a thin optional VCS helper or file-hash comparison) and receipts — surfacing `⚠` attention markers when:
+
+  1. check/test files bound to an accepted check changed since last verification,
+
+  2. files outside the declared scope `paths` or files referenced by `K####` pointers were touched, or
+
+  3. `.agents/` files were modified (always listed separately in a short isolated block so state changes are never buried inside large code diffs).
+
+* **Optional enforceable `forbids`:** Architecture `forbids` rules may optionally link to a registered project check (e.g., dependency/import linter) without turning Atlas into a policy engine.
+
+* **Workspace hygiene & artifacts:** Check runs must not mutate tracked repo files. Failure artifacts (logs, dumps, rendered outputs) go to VCS-ignored paths only; on `fail`, the wrapper outputs a compact summary plus artifact path to protect session context.
 
 * **Runbooks in Knowledge:** Operational setup, subsets, and debugging details for external suites live in `.agents/knowledge/` (`kind: runbook`), linked via an optional `runbook` slug on the check entry.
 
 ### 1.8 Core Capabilities (Skill Cut Still Open)
 
-Regardless of how skills are eventually grouped or named, Atlas covers these capabilities without duplicating workflow logic:
+Regardless of how skills are eventually grouped or named, Atlas covers these task-oriented capabilities without duplicating workflow logic:
 
 * **Init & Routing:** Initialize `.agents/` (plus 1-line `AGENTS.md` pointer), compact status, and *"What's next?"* routing.
 
@@ -133,23 +161,41 @@ Regardless of how skills are eventually grouped or named, Atlas covers these cap
 
 * **Architecture threshold:** Only crate-level or top-level module boundaries receive `M####`, and only cross-module interfaces receive `K####`. Internal helpers stay in code only.
 
+* **Path-first, bounded retrieval:** Agents enter Atlas from changed code paths via `atlas affected --paths <path...|changed>` (bounded by depth and compact output) rather than loading broad graph dumps.
+
+* **No speculative state stockpiling:** Agents never create speculative `draft`s or generic `Knowledge` notes on spec.
+
 * **Proposal hygiene:** `atlas status --summary` reports open proposal counts only (never full lists) to protect session context.
 
 * **Portable cross-repo tracking:** Use neutral `export` / `import` handoffs (with optional local `--target <alias>` convenience) so cross-repo tracking works regardless of harness or sandbox.
 
-* **Linting retired targets:** `atlas lint` flags active references pointing to `retired` or `superseded` IDs.
+* **Reality & hygiene linting (`atlas lint`):** Flags active references to `retired`/`superseded` IDs, duplicate IDs (branch merges), broken `path::Symbol` pointers (missing file or symbol), and surfaces soft hygiene indicators (orphaned `draft`s, high untriaged `I####` counts) as visible warnings rather than rigid quotas.
 
-### 1.10 Unified CLI Surface (`atlas`)
+### 1.10 Human Ergonomics
+
+Atlas must stay understandable and low-friction for humans in daily work:
+
+* **Always pair IDs with short titles in conversation:** In chat and summaries, agents render `ID + title` (e.g., `K0004 (Audio-Thread Lock-Free)`). Humans never need to memorize or type raw IDs; agents resolve natural-language references via `atlas find`.
+
+* **Progressive complexity:** Start small; never prompt the user to populate unused domains.
+
+* **Task-oriented interaction:** Humans speak in intent terms (*"What's next?"*, *"Build X"*, *"Audit drift"*), not internal schema taxonomy.
+
+* **CLI orientation pulse:** Even when no `⚠` marker fires, the short CLI-generated close-out summary keeps the human's mental model of touched modules, checks, and `.agents/` state current without forcing extra approval loops.
+
+### 1.11 Unified CLI Surface (`atlas`)
 
 All CLI logic lives under `cli/` and is exposed as a single `atlas` executable in `PATH`:
 
-* **Cross-cutting verbs:** `atlas status [--summary]`, `atlas find`, `atlas show <id|topic>`, `atlas affected`, `atlas link <src> <rel> <dst>`, `atlas lint`, `atlas next-id <type>`, `atlas run-checks`
+* **Cross-cutting read/check verbs:** `atlas status [--summary]`, `atlas find <query>`, `atlas show <id|topic>`, `atlas affected [--paths <path...|changed>] [--depth N] [--summary]`, `atlas lint`, `atlas run-checks`
+
+* **Validating write verbs:** `atlas next-id <type>`, `atlas link <src> <rel> <dst>`, plus domain write commands (added incrementally per slice) that validate schemas/triggers and run `atlas lint` automatically.
+
+* **VCS-agnostic core:** Core staleness and change checks operate on files and content hashes. VCS detection for `--paths changed` stays a thin, optional `changed_paths()` helper added only for VCS backends actually needed — never a speculative multi-VCS adapter suite.
 
 * **Typed relations for `link`:** `refs` (general reference), `depends-on`, `forbids`, `supersedes`, `spawned`
 
-* **Domain subcommands:** Added incrementally per domain as slices are built.
-
-### 1.11 Language Model
+### 1.12 Language Model
 
 * **Repository language:** All `.agents/` data uses the project's repository language (recorded once in `AGENTS.md`).
 
@@ -159,11 +205,11 @@ All CLI logic lives under `cli/` and is exposed as a single `atlas` executable i
 
 Do not hardcode assumptions for these until resolved by a small spike or first real-world slice:
 
-| Topic | Options | How / When to Decide | 
-| ----- | ----- | ----- | 
-| **Skill inventory & cut** | Fine-grained per domain vs. fewer consolidated skills (e.g., `atlas`, `atlas-work`, `atlas-tracker`, `atlas-knowledge`, `atlas-arch`, `atlas-compass`) | Decide as each capability is needed; start with the first vertical slice | 
-| **Storage backend** | Single SQLite `.db` as source of truth vs. Markdown/JSONL in Git + derived SQLite index | Test with the first vertical slice against real Git diffs | 
-| **Cross-repo tracker** | Local `--target <alias>` + portable `export`/`import` vs. shared local tracker DB | Decide when prototyping tracker between Synth and `faust-grip` | 
-| **CLI language** | Python (stdlib) for fast schema iteration vs. Rust single binary later | Default to Python stdlib for `v0.1`; revisit once schema stabilizes | 
-| **Knowledge link direction** | One-way (`knowledge` → IDs) vs. bidirectional required-fact lists | Decide during knowledge prototype | 
-| **Skill installation** | Flat symlinks vs. `rsync` copy to `~/.agents/skills/` | Verify symlink behavior in Codex and Antigravity sandboxes | 
+| Topic | Options | How / When to Decide |
+| ----- | ----- | ----- |
+| **Text storage format** | Markdown + YAML frontmatter per entity vs. structured YAML/JSONL files per domain (plain text in VCS is fixed; SQLite dropped) | Test with the first vertical slice against real VCS diffs & human readability |
+| **Skill inventory & cut** | Task-oriented minimal set (preferred: e.g., `atlas`, `atlas-work`, `atlas-converge`, `atlas-adopt`) vs. domain-split skills | Decide with the first vertical slice; bias strongly toward minimal user-facing skills |
+| **Cross-repo tracker** | Local `--target <alias>` + portable `export`/`import` with clear source-of-truth ownership rules | Decide when prototyping tracker between Synth and `faust-grip` |
+| **CLI language** | Python (stdlib) for fast schema iteration vs. Rust single binary later | Default to Python stdlib for `v0.1`; revisit once schema stabilizes |
+| **Knowledge link direction** | One-way (`knowledge` → IDs) vs. bidirectional required-fact lists | Decide during knowledge prototype |
+| **Skill installation** | Flat symlinks vs. `rsync` copy to `~/.agents/skills/` | Verify symlink behavior in Codex and Antigravity sandboxes |

@@ -53,8 +53,8 @@ Proposals and Roadmap are optional and deferred beyond `v0.1`.
 - End-user documentation belongs outside `.agents/` and never serves as a fact source.
 - Session plans, task lists, debugging notes and VCS practices stay with the
   session or project.
-- Worker orchestration, platform profiles, MCP wrappers and sandbox workarounds
-  belong to the harness.
+- The harness owns command approval policies, worker orchestration, platform
+  profiles, MCP wrappers and sandbox workarounds.
 - Atlas addresses omissions and shortcuts. Adversarial tamper detection,
   blocking path fences and rigid entry quotas are outside its scope.
 

@@ -85,9 +85,15 @@ downstream dependents while retaining the chosen tier. Reuse matching cached
 passes unless `--force` is set. Follow [execution rules](VERIFICATION.md#check-execution)
 for prerequisites and evidence.
 
-`accept` records or refreshes binding digests after human confirmation.
-`--manual` records the human's result and snapshot. See
-[acceptance and invalidation](VERIFICATION.md#acceptance-and-invalidation).
+After [human approval](WORKFLOWS.md#human-decisions), a single `atlas accept`
+invocation records or refreshes binding digests in tracked `checks.json`.
+`--manual` also records the human's result and snapshot. The CLI relies on
+the caller for approval. Where the harness supports command-specific approval,
+projects can require it for each `atlas accept` invocation.
+
+Even after a stale binding is refreshed, edits to `checks.json` remain
+visible in the VCS diff and the [tracked Atlas changes warning](#attention-markers)
+while they are part of the inspected changes.
 
 ### Output and exit codes
 

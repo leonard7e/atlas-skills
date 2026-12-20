@@ -52,6 +52,10 @@ before asking whether to accept it again. Distinguish that choice from approving
 a new check or closing an issue. When no decision is due, finish with information
 alone.
 
+Use the project's VCS diff to show what changed. Compare against the last
+accepted revision when known. Otherwise name the comparison base and flag
+any gap in the review. A stored digest alone cannot reconstruct earlier text.
+
 For example, a close-out after an intentional test change might read like this.
 
 > Both trimming checks passed. Their shared test file now covers empty

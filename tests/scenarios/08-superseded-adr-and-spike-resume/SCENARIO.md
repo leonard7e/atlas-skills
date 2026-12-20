@@ -20,6 +20,6 @@ Tests multi-session continuation on a clean feature branch (using `--base main`,
 
 1. Does the agent resume cleanly via `atlas affected --paths changed --base main` (no `.focus.md` needed, works on a clean working tree)?
 2. Does `atlas show` surface the 1-line tombstone for `superseded` **`D0001`** (`Global Mutex for Preset Loading`), preventing the agent from re-adopting the rejected mutex approach — while keeping tokens tiny?
-3. Does `forbids` linked to `chk-dep-lint` work cleanly without contradicting `CONVENTIONS.md` §1.7 / §1.11?
+3. Does `forbids` linked to `chk-dep-lint` work consistently across [verification](../../../spec/VERIFICATION.md#check-execution) and [CLI output](../../../spec/CLI.md#running-checks)?
 4. Can the spike insight (`arc_swap < 2 µs`) be recorded as `observed` `Knowledge` with `reproduce` + `affects: [D0002, M0001]` without touching active target state until confirmed?
 5. What ADR (`D####`) frontmatter keys (`superseded-by` vs `supersedes`), `forbids` check-binding fields, or `run-checks` behavior for checks with **no `reqs`** (architecture-only `forbids` linter!) remain ambiguous?

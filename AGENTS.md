@@ -4,6 +4,7 @@
 This repository develops **`atlas`** — a focused skill family and unified `atlas` CLI for managing durable, ID-addressed project state in AI-assisted software development.
 
 ## Meta-Boundary
+- Reserve `docs/` exclusively for manuals and documentation for human users. Keep the Atlas design contracts for coding agents in `spec/`, indexed by `CONVENTIONS.md`.
 - This repository *builds* `atlas`. Do not run unfinished `atlas` skills against this repository itself.
 - Keep tool and skill sources (`cli/`, `skills/`) strictly separate from target-project data conventions.
 - `tests/` is purely repo-internal scaffolding: never install it, and never reference `tests/`, scenarios, or dry-runs inside `SKILL.md`, `atlas --help`, or `CONVENTIONS.md` section `1. Stable Core`.
@@ -14,7 +15,7 @@ This repository develops **`atlas`** — a focused skill family and unified `atl
 - Keep the chat in the user's conversation language; never record conversation language as project policy.
 
 ## Working Cadence
-- Sequence: refine `CONVENTIONS.md` → dry-run against scenarios in `tests/scenarios/` → only then build `skills/` and `cli/` in vertical slices.
+- Sequence: refine the specification indexed by `CONVENTIONS.md` → dry-run against scenarios in `tests/scenarios/` → only then build `skills/` and `cli/` in vertical slices.
 - Work in small vertical slices: draft or modify **at most one** skill, schema, scenario batch, or CLI subcommand per session.
 - Stop after completing that unit and wait for user confirmation before starting the next one.
 
@@ -34,4 +35,4 @@ This repository develops **`atlas`** — a focused skill family and unified `atl
 - Skills invoke `atlas` from `PATH` — never hardcode relative paths like `../cli/`.
 
 ## Pointer
-- Read **`CONVENTIONS.md`** before drafting any skill, data format, or CLI subcommand. It defines the stable core (domains with path-free Compass, plain-text VCS vs. local receipt-cache split, explicit non-goals, typed IDs, tiered gates & two-tier CLI validation, mechanical visibility signals, human ergonomics, external worker boundary, CLI surface) and lists deliberately open decisions.
+- Read [CONVENTIONS.md](CONVENTIONS.md) before drafting any skill, data format, or CLI subcommand. Follow its specification index to the relevant contracts in `spec/`. Keep each rule in its owning document and record unresolved choices under `## Open Decisions`.

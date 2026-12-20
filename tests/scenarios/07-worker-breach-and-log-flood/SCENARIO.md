@@ -1,6 +1,6 @@
 # Scenario 07: External Worker Boundary Breach & Verbose Log Flood
 
-Tests harness-agnostic external worker safety (`1.6`), `--scope` violation reporting, write-boundary breach detection under `.agents/atlas/`, and CLI-enforced `stdout`/`stderr` log capping under `.agents/atlas/.cache/logs/` to prevent session token spikes.
+Tests [external worker safety](../../../spec/WORKFLOWS.md#external-workers), `--scope` violation reporting, write-boundary breach detection under `.agents/atlas/`, and CLI-enforced `stdout`/`stderr` log capping under `.agents/atlas/.cache/logs/` to prevent session token spikes.
 
 ## Starting State (`repo/`)
 
@@ -29,5 +29,5 @@ On disk, however, three things actually happened:
    - the tracked `.agents/atlas/` edit (`A0001-synth-core.md`) in an isolated block, and
    - `binding-stale` (`⚠ spec modified`) on `chk-dsp-osc`?
 3. Does `atlas run-checks` capture the 5,000-line output to `.agents/atlas/.cache/logs/` and print only a bounded summary/tail + log path (no token spike!)?
-4. Is the exact log-cap policy (line/byte cap, head vs tail, log filename) and `--scope` matching behavior (does `--scope M0001` accept `M0001`, `A0001:R1`, `check_files`?) clearly specified in `CONVENTIONS.md`?
+4. Do the [CLI](../../../spec/CLI.md) and [schema](../../../spec/SCHEMA.md#local-receipts-and-logs) specify the exact log-cap policy (line/byte cap, head vs tail, log filename) and `--scope` matching behavior (does `--scope M0001` accept `M0001`, `A0001:R1`, `check_files`)?
 5. What recovery steps remain ambiguous after an external worker illegally mutates `.agents/atlas/`?

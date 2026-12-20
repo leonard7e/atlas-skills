@@ -1,6 +1,6 @@
 # Design Dry-Run Scenarios
 
-Repo-internal scaffolding for stress-testing `CONVENTIONS.md` — and later individual `SKILL.md` files — before implementing or hardcoding behavior in `cli/`. Never installed; never referenced by `skills/`, `cli/`, or `CONVENTIONS.md` section `1. Stable Core`.
+Repo-internal scaffolding for stress-testing the [Atlas specification](../../CONVENTIONS.md) and later individual `SKILL.md` files. Keep these materials out of installations, skills, CLI help and the stable core.
 
 - **Cap:** At most **10** orthogonal scenarios (quality over count).
 - **Reuse:** Later automated tests under `tests/cli/` copy `repo/` into temporary directories and never mutate fixtures in place.
@@ -15,11 +15,13 @@ tests/scenarios/<nr>-<slug>/
 
 ## Blind Dry-Run Protocol
 
-Invoke a **fresh subagent** with no prior design-chat context. Give it only:
-1. `CONVENTIONS.md` (or, once drafted, only the `SKILL.md` under test), and
+Invoke a **fresh subagent** per scenario with no prior design-chat context. Give it only
+
+1. `CONVENTIONS.md` with access to the four documents linked in its [specification index](../../CONVENTIONS.md#specification-index) (for a skill check, only the `SKILL.md` under test), and
 2. the target scenario directory (`SCENARIO.md` + `repo/`).
 
-Ask the subagent to produce:
+Ask the subagent to report the following without running Atlas or editing the fixture.
+
 - the exact `atlas` CLI calls it would run (using only documented verbs/flags),
 - the exact edits/diffs under `repo/.agents/atlas/` (if any), and
 - the compact chat message shown to the human.

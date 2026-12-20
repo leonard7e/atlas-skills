@@ -4,11 +4,10 @@
 
 ## When to use Atlas
 
-Skip Atlas for trivial edits that affect no requirement, module boundary or
-contract. Fixing a help-text typo inside a mapped module needs no record,
-prompt or close-out report. A prototype can stay exploratory while active
-target state remains untouched. Record a proven approach when the user
-chooses to adopt it.
+Skip Atlas for trivial edits outside requirements, boundaries and contracts.
+A help-text typo needs no prompt or report. The next verification still sees
+changed inputs, including those covered by a manual sign-off.
+Keep experiments informal until the user adopts a proven approach.
 
 For a feature, bug fix or architectural change, use the same work loop.
 Speak in project terms. Resolve natural-language references for the user and
@@ -40,11 +39,11 @@ the requirement until the user decides how to resolve the conflict.
 
 ### Close
 
-Run the relevant registered checks and inspect `atlas affected --paths changed`.
-Report touched modules, unmapped changes, check outcomes and tracked Atlas
-edits briefly, even when no warning fires. Explain what passed, what remains
-unproven and what requires a decision. A passing daily check can still leave
-a release check outstanding.
+Inspect `atlas affected --paths changed`. For a widely shared module, start
+with the relevant `run-checks --check` targets. Use `--affected` for the
+downstream suite. Report touched modules, unmapped changes, tracked Atlas
+edits, results and outstanding checks briefly. Distinguish a passing run
+from current coverage.
 
 Batch pending decisions into **one** close-out checkpoint at most. Keep routine
 results separate from decisions. Identify a modified test and what changed
@@ -52,14 +51,8 @@ before asking whether to accept it again. Distinguish that choice from approving
 a new check or closing an issue. When no decision is due, finish with information
 alone.
 
-Use the project's VCS diff to show what changed. Compare against the last
-accepted revision when known. Otherwise name the comparison base and flag
-any gap in the review. A stored digest alone cannot reconstruct earlier text.
-
-For example, a close-out after an intentional test change might read like this.
-
-> Both trimming checks passed. Their shared test file now covers empty
-> clips as well. Do you accept the revised test for both checks?
+Use a focused VCS diff. If the last accepted version cannot be established,
+name the available comparison base and explain the gap.
 
 ## Human decisions
 
@@ -91,6 +84,11 @@ See [trigger storage](SCHEMA.md#relationships-and-triggers) for bootstrap rules.
 Amend a requirement, module or contract in place when its identity continues.
 VCS preserves the history. Retire or supersede concepts being dropped, split or
 replaced. Supersede decision records to retain earlier reasoning.
+
+For a split or merge, establish new owners first. Review inherited mappings,
+contract pointers, dependencies, decision references and checks before
+superseding old modules. Run `atlas lint` and inspect impact. A deliberate
+exception to `forbids` requires an authorized change to the rule.
 
 ## Adoption and drift audits
 

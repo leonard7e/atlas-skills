@@ -18,9 +18,8 @@ contracts for the Atlas skill family and the unified `atlas` CLI.
 - **Keep the cost proportional to the risk.** A cosmetic typo needs no bookkeeping.
   A changed acceptance criterion deserves human review. Add a safeguard only
   when it prevents a concrete mistake worth the ongoing effort.
-- **Retrieve a small working context.** Start with titles, IDs or changed paths.
-  Follow relevant links on demand. A change to a shared module must still expose
-  every invalidated check, even when the dependency view is short.
+- **Keep context proportional to the task.** Start with IDs, titles or paths.
+  Count every affected check. Summarize shared causes and fetch details on demand.
 - **Keep intent under human control.** Agents may discover drift and propose
   changes. People decide the target state and judge subjective evidence.
   Batch decisions and explain their consequences in ordinary project language.
@@ -101,10 +100,8 @@ slice supplies evidence. The linked specifications contain the settled parts.
 - **Coverage.** When several checks disagree, how should a current failure,
   stale binding, missing receipt or pending manual review combine into a single
   requirement state? Preserve the [defined cases](spec/VERIFICATION.md#coverage).
-- **Scale.** How much detail should bare `status`, broad `find` matches and
-  `show` neighbors return? How should a large impact report stay readable while
-  identifying every invalidated check? Can global duplicate detection avoid
-  reading archived records during routine work?
+- **Archive access.** Can global duplicate detection avoid reading archived
+  records during routine work?
 - **Scope.** How should contract, area and requirement IDs expand for
   [scope reporting](spec/CLI.md#impact)? Only module expansion is fully specified.
 - **Orientation.** How should “What's next?” locate and weigh blockers,

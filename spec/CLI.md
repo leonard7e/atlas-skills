@@ -2,10 +2,16 @@
 
 [Conventions](../CONVENTIONS.md) · [Schema](SCHEMA.md) · [Verification](VERIFICATION.md) · [Workflows](WORKFLOWS.md)
 
-The design exposes one executable, `atlas`, on `PATH`. CLI logic belongs in
-`cli/`. Help and actionable validation errors explain fields, transitions and
-trigger requirements. The commands below describe the design surface.
-Domain-specific create and amend syntax will be specified incrementally.
+One executable, `atlas`, lives on `PATH`. Implementation belongs in `cli/`.
+Help and validation errors explain fields, transitions and triggers.
+Domain-specific write syntax evolves with each implementation slice.
+
+## Compact output
+
+Collapse long lists into one line per category with totals and representative
+IDs. Mark samples and suggest a focused follow-up. Always count each warning
+category separately. Only expand bodies requested by ID or topic. Linked
+records, including runbooks, get one-line references at most.
 
 ## Workspace initialization
 
@@ -18,9 +24,9 @@ existing `AGENTS.md`. For Git and jj it writes `/.cache/` as the sole line of
 
 | Invocation | Result |
 | --- | --- |
-| `atlas status [--summary]` | With `--summary`, active area and module IDs and titles plus requirement, coverage, issue and open proposal counts. Omit individual requirement and proposal lists. |
-| `atlas find <query>` | Search active titles and bodies, including requirement sections. Include matching superseded decision summaries. |
-| `atlas show <id\|topic...>` | Full requested entry with active neighbors, bound checks, decisions linked by `refs` and Knowledge linked by `affects` with version, revision or date anchors. For a requirement, include resolved module paths, live coverage and check metadata. |
+| `atlas status [--summary]` | Default to the summary. Show active area and module IDs and titles, plus counts for requirements, coverage, issues and open proposals. |
+| `atlas find <query>` | Search active titles and bodies, including requirements. Return IDs or topics and titles. Group broad matches by domain and include matching superseded decision summaries. |
+| `atlas show <id\|topic...>` | Full requested entries with references to active neighbors, checks, `refs` decisions and `affects` Knowledge with anchors. For requirements include resolved module paths, coverage and check metadata. |
 
 ### Historical lookup
 
@@ -36,7 +42,7 @@ Explicitly showing a superseded decision returns that header and its historical 
 ## Impact
 
 ```text
-atlas affected [--paths <path...|changed>] [--base <rev>] [--scope <id...>] [--depth N] [--summary]
+atlas affected [--paths <path...|changed>] [--base <rev>] [--scope <id...>] [--depth N] [--summary|--details]
 ```
 
 `--paths changed` is informational and exits `0`. With `--base`, include
@@ -51,12 +57,14 @@ discovery and ignore-aware file listing only for backends needed by projects.
 - Separate direct `Touched modules: M#### (Title), ...` from downstream
   `depends-on` dependents. `--depth N` limits downstream display and defaults
   to `1`. Include linked decisions and anchored Knowledge as in `show`.
-- Evaluate accepted check-file, specification and prompt digests globally,
-  including edits confined to Atlas state. Report **every invalidated check**
-  regardless of depth. Show unaffected downstream manual checks neutrally.
+- Evaluate check-file, specification and prompt drift globally, even for
+  Atlas-only edits. Count every invalidated check regardless of depth.
+  Separate stale code, changed bindings and expired manual approvals.
+  Unaffected downstream manual checks are neutral.
 - List other files outside module ownership under `Unmapped paths:` without a
   warning. Exclude registered `check_files` and `.agents/atlas/` from this list.
-- `--summary` omits per-file lists.
+- `--summary` omits file lists. `--details` enumerates all affected files and
+  checks, including invalidations beyond the displayed dependency depth.
 
 ### Attention markers
 
@@ -85,28 +93,25 @@ downstream dependents while retaining the chosen tier. Reuse matching cached
 passes unless `--force` is set. Follow [execution rules](VERIFICATION.md#check-execution)
 for prerequisites and evidence.
 
-After [human approval](WORKFLOWS.md#human-decisions), a single `atlas accept`
-invocation records or refreshes binding digests in tracked `checks.json`.
-`--manual` also records the human's result and snapshot. The CLI relies on
-the caller for approval. Where the harness supports command-specific approval,
-projects can require it for each `atlas accept` invocation.
-
-Even after a stale binding is refreshed, edits to `checks.json` remain
-visible in the VCS diff and the [tracked Atlas changes warning](#attention-markers)
-while they are part of the inspected changes.
+After [human approval](WORKFLOWS.md#human-decisions), `atlas accept` updates
+the selected bindings in tracked `checks.json` in one call. Preserve unrelated
+entries and their formatting to keep diffs local. `--manual` also records
+the human's result and snapshot. Approval relies on the caller or a harness
+command policy. The [tracked Atlas warning](#attention-markers) still shows
+the edit while it is in the inspected diff.
 
 ### Output and exit codes
 
-Report per-check `pass`, `fail`, `blocked` or `skipped` and the resulting
-requirement coverage. Include the reason when blocked. For manual checks
-show `manual-pass`, `manual-pending` or `manual-stale` as applicable.
-For architecture-only checks show `enforces: M#### — <status>`.
+Exit codes describe execution. Report coverage separately. Put
+`⚠ binding-stale (pass)` or `binding-stale (fail)` in the summary whenever
+applicable. With digest drift and a missing tool show `stale (blocked: ...)`.
 
-Print a single status line on success. On failure include the total line count,
-the tail bounded by **both 40 lines and 4 KiB**, and the repository-relative
-`log_path`. For an outdated binding print `binding-stale (pass)` or
-`binding-stale (fail)` and explicitly summarize stale coverage. With digest
-drift and a missing tool show `stale (blocked: ...)`.
+Group results by status (`pass`, `fail`, `blocked`, `skipped`). Give reasons
+for displayed blockages. Manual checks show `manual-pass`, `manual-pending`
+or `manual-stale`. Architecture checks show `enforces: M#### — <status>`.
+For failures, include one representative log tail per invocation (last
+40 lines, at most 4 KiB), its total line count and repository-relative
+`log_path`. Retain each full log locally.
 
 | Exit | Condition |
 | --- | --- |

@@ -84,8 +84,9 @@ following code inputs.
 - Files referenced by linked contract pointers, including files outside the
   owning modules.
 
-Use a matching local pass only for the same check ID and digest. Switching
-branches can reuse matching evidence without carrying a pass to changed inputs.
+Reuse each unchanged file's digest across checks within an invocation.
+Invalidation alone runs no checks. Reuse a cached pass only for the same
+check ID and digest.
 
 ### Manual evidence
 

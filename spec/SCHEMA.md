@@ -13,14 +13,16 @@ Humans can read, edit, diff and merge them directly.
 | `compass/` | One file per area, including its requirements |
 | `architecture/` | Modules, contracts and decisions |
 | `knowledge/` | One `<topic>.md` per kebab-case topic |
-| `tracker/` | Active issues and, when supported, proposals |
+| `tracker/` | Active issues (`I####`) and proposals (`P####`) |
 | `archive/` | Flat collection of closed tracker files |
-| `checks.json` | Project check definitions, accepted bindings and manual sign-offs in standard JSON |
+| `roadmap.md` | Optional single-file delivery roadmap (`## S#: <Title>` stages) |
+| `checks.json` | Project check definitions, optional `global_inputs`, accepted bindings and manual sign-offs in standard JSON |
 | `.cache/` | Local automated receipts and logs, excluded from version control |
 
 Standalone entities use `<ID>-<slug>.md` with flat `---` frontmatter.
 Resolve by exact ID prefix so renaming the readable slug preserves references.
-Knowledge uses the topic slug alone. Requirements live inside their area.
+Knowledge uses the topic slug alone. Requirements live inside their area;
+roadmap stages live inside `roadmap.md`.
 
 ## Identifiers and lifecycles
 
@@ -29,31 +31,36 @@ for sequential IDs. Standalone numeric entity IDs have four digits.
 
 | Entity | Pattern | Example | Lifecycle |
 | --- | --- | --- | --- |
-| Area | `A####` | `A0001` | Contains requirement sections |
+| Area | `A####` | `A0001` | `active → retired` (defaults to `active`; contains `R#` sections) |
 | Requirement | `A####:R#` | `A0001:R3` | `draft → active → retired` |
 | Module | `M####` | `M0001` | `proposed → accepted → superseded` |
 | Boundary contract | `K####` | `K0001` | `proposed → accepted → superseded` |
 | Decision record | `D####` | `D0001` | `proposed → accepted → superseded` |
 | Issue | `I####` | `I0007` | `open → triaged → resolved` or `wontfix` |
-| Proposal (deferred) | `P####` | `P0012` | `open → accepted`, `deferred` or `rejected` |
-| Roadmap stage (deferred) | `S#` | `S1` | Links Compass and Architecture IDs |
+| Proposal | `P####` | `P0012` | `open → accepted`, `deferred` or `rejected` |
+| Roadmap stage | `S#` | `S1` | `planned → active → done` |
 | Knowledge topic | kebab-case | `faust-runtime` | `current` or `stale` |
 | Check | `chk-<slug>` | `chk-gain-clamp` | [Execution and coverage](VERIFICATION.md) |
 
 ### Relationships and triggers
 
-Store relationships on the owning record in frontmatter or requirement
-metadata. `arch` maps Compass to modules and contracts. `depends-on` and
-`forbids` describe the module graph. `supersedes` points to an earlier
-decision, `spawned` records resulting work, `affects` names impacted entities
-and `refs` carries general references. Omit empty `supersedes: []`.
+Store relationships on the owning record in frontmatter or section metadata.
+`arch` maps Compass to modules and contracts. `depends-on` and `forbids`
+describe the module graph. `supersedes` points to an earlier decision,
+`spawned` records resulting work, `affects` names impacted entities and
+`refs` carries general references. Omit empty `supersedes: []`.
 
 A target-state change records its [authorization](WORKFLOWS.md#target-state-changes)
-in `trigger`. An area can omit its own trigger when its requirements carry
-theirs. A minimal module may omit the trigger during bootstrap, adoption or
-human hand-editing. Active-project CLI writes still require authorization.
+in `trigger` (`user-direct`, `I####` or `P####`). An area can omit its own
+trigger when its requirements carry theirs. A minimal bootstrap module may
+omit `trigger`. `atlas lint` validates `trigger` syntax and referenced ID
+existence uniformly across all files, regardless of how they were edited.
 
 ## Compass
+
+Area frontmatter holds `id`, `title`, optional `status` (`active` or `retired`,
+default `active`), optional `trigger`, and optional default `arch`. Retiring an
+area requires all of its requirements to be `retired`.
 
 In `A####-<slug>.md` each `## R#: <Title>` heading is immediately followed
 by a tight metadata list with `- status:`, `- trigger:` and optional `- arch:`
@@ -99,23 +106,45 @@ Each topic has one kind so local observations stay distinct from external claims
 | `observed` | Executed `reproduce` command with optional `vcs_rev` or `date` |
 | `runbook` | Internal operational guidance for setup, subsets or debugging |
 
-Issues record evidence and a `priority` of `blocker`, `normal` or `low`.
-Optional `affects` and `refs` may include Knowledge slugs. Closing records
-a `resolution`. Closed tracker items move to `archive/`. Retired requirements
-and superseded decisions stay in place. See [historical lookup](CLI.md#historical-lookup).
+Issues (`I####-<slug>.md`) record evidence and a `priority` of `blocker`,
+`normal` or `low`. Proposals (`P####-<slug>.md`) record a human-initiated
+direction with `id`, `title`, `status` (`open`, `accepted`, `deferred` or
+`rejected`), and optional `affects`, `refs` and `spawned`. Optional `affects`
+and `refs` on tracker records may include Knowledge slugs. Closing an issue
+(`resolved` or `wontfix`) or proposal (`accepted`, `deferred` or `rejected`)
+records a `resolution` and moves the file to `archive/`. Retired areas, retired
+requirements and superseded decisions stay in place. See
+[historical lookup](CLI.md#historical-lookup).
+
+## Roadmap
+
+Roadmap is optional and dormant until `.agents/atlas/roadmap.md` exists.
+Each stage uses a `## S#: <Title>` heading immediately followed by a tight
+metadata list with `- status:` (`planned`, `active` or `done`), `- trigger:`
+and optional `- refs:` linking relevant IDs (`A####`, `M####`, `K####`,
+`I####`, `P####`). The first blank line ends metadata; prose and exit-criteria
+bullets follow.
 
 ## Check records
 
-`checks.json` contains `schema_version` and a `checks` array. Each check has
-`id`, `mode`, `tier` (`work` or `release`), `reqs` and `accepted`. Link at
-least one requirement through `reqs` or module through `enforces`. An
-architecture-only check uses `reqs: []` and `spec_digests: {}`. An optional
-`runbook` names a Knowledge topic.
+`checks.json` contains `schema_version`, optional top-level `global_inputs`
+(array of repository-relative file or directory paths such as `Cargo.toml` or
+`pyproject.toml`), and a `checks` array. Each check has `id`, `mode`, `tier`
+(`work` or `release`), `reqs` and `accepted`. Link at least one requirement
+through `reqs` or module through `enforces`. An architecture-only check uses
+`reqs: []` and `spec_digests: {}`. An optional `runbook` names a Knowledge topic.
 
 | Mode | Definition | Stored evidence |
 | --- | --- | --- |
-| `automated` | `argv`, `check_files`, optional `requires` | Accepted `check_files_digest` and per-requirement `spec_digests`, local execution receipts |
-| `manual` | Human `prompt`, no `argv` or `check_files` | `spec_digests` and a versioned `manual_signoff` snapshot |
+| `automated` | `argv`, `check_files`, optional `requires` | Accepted `def_digest`, `check_files_digest` and per-requirement `spec_digests`, local execution receipts |
+| `manual` | Human `prompt`, no `argv` or `check_files` | Accepted `def_digest`, `spec_digests` and a versioned `manual_signoff` snapshot |
+
+`def_digest` is the SHA-256 over the canonical check definition (`mode`, `tier`,
+`argv`, `requires`, `check_files` list, `reqs`, `enforces`, `prompt`), excluding
+purely informative or state fields (`runbook`, `accepted`, digests and
+`manual_signoff`). When a `check_file` lies inside a module's owned `paths`
+(such as inline tests), Atlas does not parse ASTs; `atlas lint` warns because
+any edit to that file triggers `binding-stale`.
 
 A manual snapshot stores `status` (`pass`, `fail` or `skipped`), `date`,
 `direct_modules_digest`, `spec_digests`, `prompt_digest` and optional `note`.

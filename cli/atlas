@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""Unified Atlas CLI entrypoint."""
+
+from __future__ import annotations
+
+import os
+import sys
+
+_CLI_DIR = os.path.dirname(os.path.realpath(__file__))
+if _CLI_DIR not in sys.path:
+    sys.path.insert(0, _CLI_DIR)
+
+from atlas_cli.main import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

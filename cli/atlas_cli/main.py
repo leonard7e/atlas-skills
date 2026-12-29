@@ -166,7 +166,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_repair = sub.add_parser(
         "repair-id",
-        help="Resolve a duplicate ID by renaming <old-path> to <new-id> and listing inbound refs",
+        help="Resolve a duplicate ID (preserve archived/mainline record; rename incoming <old-path> to <new-id> and list inbound refs)",
     )
     p_repair.add_argument("old_path", help="Repository-relative path to colliding file under .agents/atlas/")
     p_repair.add_argument("new_id", help="Fresh target ID (e.g. I0005)")

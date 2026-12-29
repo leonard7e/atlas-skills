@@ -52,9 +52,10 @@ describe the module graph. `supersedes` points to an earlier decision,
 
 A target-state change records its [authorization](WORKFLOWS.md#target-state-changes)
 in `trigger` (`user-direct`, `I####` or `P####`). An area can omit its own
-trigger when its requirements carry theirs. A minimal bootstrap module may
-omit `trigger`. `atlas lint` validates `trigger` syntax and referenced ID
-existence uniformly across all files, regardless of how they were edited.
+trigger when its requirements carry theirs. A bootstrap or minimal module may
+omit `trigger` (even when declaring `depends-on` or `forbids`). `atlas lint`
+validates `trigger` syntax and referenced ID existence uniformly across all
+files, regardless of how they were edited.
 
 ## Compass
 
@@ -78,8 +79,9 @@ scope.
 ### Path ownership
 
 A module represents a crate or top-level code, build or packaging boundary.
-The minimal record has `id`, `title` and `paths`. Omitted `status` defaults
-to `accepted` on this form. Internal helpers stay in code.
+Module frontmatter holds `id`, `title`, `paths`, optional `status` (defaults
+to `accepted`), optional `trigger`, and optional `depends-on` / `forbids`.
+Internal helpers stay in code.
 
 Each path is a repository-relative file or directory prefix. Normalize trailing
 `/` or `/**` and match whole path segments. `src/dsp` covers `src/dsp/mixer.py`
@@ -90,29 +92,35 @@ for carve-out warnings.
 
 ### Contracts and decisions
 
-A cross-module contract stores responsibility and invariants in prose and
-`pointers: [<path::Symbol>...]` in frontmatter. Signatures stay in source code.
-Decision records preserve architectural reasoning, including superseded choices.
-Use `refs` to connect decisions to the affected records.
+A cross-module contract (`K####-<slug>.md`) stores `id`, `title`, `status`,
+optional `trigger` and `pointers: [<path::Symbol>...]` in frontmatter, with
+responsibility and invariants in prose. Signatures stay in source code.
+Decision records (`D####-<slug>.md`) store `id`, `title`, `status`, optional
+`trigger`, optional `supersedes: [<D####...>]` and optional `refs` to preserve
+architectural reasoning, including superseded choices.
 
 ## Knowledge and tracker
 
-Knowledge frontmatter contains `title`, `kind`, `status` and `affects: [<ID...>]`.
-Each topic has one kind so local observations stay distinct from external claims.
+Knowledge frontmatter contains `title`, `kind`, optional `status` (defaults to
+`current`), `affects: [<ID...>]`, optional `refs`, optional `topic` (if present,
+must match the filename stem), plus kind-specific evidence keys:
 
-| Kind | Evidence |
+| Kind | Frontmatter evidence keys |
 | --- | --- |
 | `external` | `source` with optional `version` or `date` |
 | `observed` | Executed `reproduce` command with optional `vcs_rev` or `date` |
 | `runbook` | Internal operational guidance for setup, subsets or debugging |
 
-Issues (`I####-<slug>.md`) record evidence and a `priority` of `blocker`,
-`normal` or `low`. Proposals (`P####-<slug>.md`) record a human-initiated
-direction with `id`, `title`, `status` (`open`, `accepted`, `deferred` or
-`rejected`), and optional `affects`, `refs` and `spawned`. Optional `affects`
+Each topic has one kind so local observations stay distinct from external claims.
+
+Issues (`I####-<slug>.md`) store `id`, `title`, `status`, `priority` (`blocker`,
+`normal` or `low`), optional `affects`, `refs` and `spawned`, and `resolution`
+on close (evidence lives in prose). Proposals (`P####-<slug>.md`) store `id`,
+`title`, `status` (`open`, `accepted`, `deferred` or `rejected`), optional
+`affects`, `refs` and `spawned`, and `resolution` on close. Optional `affects`
 and `refs` on tracker records may include Knowledge slugs. Closing an issue
 (`resolved` or `wontfix`) or proposal (`accepted`, `deferred` or `rejected`)
-records a `resolution` and moves the file to `archive/`. Retired areas, retired
+records `resolution` and moves the file to `archive/`. Retired areas, retired
 requirements and superseded decisions stay in place. See
 [historical lookup](CLI.md#historical-lookup).
 
@@ -146,10 +154,11 @@ purely informative or state fields (`runbook`, `accepted`, digests and
 (such as inline tests), Atlas does not parse ASTs; `atlas lint` warns because
 any edit to that file triggers `binding-stale`.
 
-A manual snapshot stores `status` (`pass`, `fail` or `skipped`), `date`,
-`direct_modules_digest`, `spec_digests`, `prompt_digest` and optional `note`.
-Keep the snapshot independent of the current binding so accepting a changed
-prompt or specification cannot revive an earlier pass.
+A manual snapshot stores `status` (`pass`, `fail` or `skipped`), `date`
+(ISO-8601 `YYYY-MM-DD`), `direct_modules_digest`, `spec_digests`,
+`prompt_digest` and `note` (required when `status` is `skipped`, optional
+otherwise). Keep the snapshot independent of the current binding so accepting
+a changed prompt or specification cannot revive an earlier pass.
 
 ### Local receipts and logs
 

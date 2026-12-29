@@ -77,27 +77,33 @@ execution fails (`binding-stale (fail)` still rolls up to `failing`).
 
 Format all digests as `sha256:<lowercase-hex>`.
 
-- **File sets** (`check_files_digest`, code inputs, `global_inputs`): sort
-  repository-relative POSIX paths (`/` separators) in lexicographic byte order.
-  Hash each file's raw bytes once (`file_sha256`), then hash lines of
-  `<relpath>\0<file_sha256>\n`. Including relative paths ensures renames change
-  the digest while allowing unchanged file digests to be reused across checks.
+- **File sets** (`check_files_digest`, `direct_modules_digest`, code inputs,
+  `global_inputs`): sort repository-relative POSIX paths (`/` separators) in
+  lexicographic byte order. Hash each file's raw bytes once (`file_sha256`),
+  then hash lines of `<relpath>\0<file_sha256>\n` (an empty file set hashes
+  empty bytes `""`). Including relative paths ensures renames change the digest
+  while allowing unchanged file digests to be reused across checks.
 - **Check definition (`def_digest`)**: SHA-256 over canonical UTF-8 JSON
   (sorted keys, compact `,` and `:` separators) of `mode`, `tier`, sorted
-  `reqs`, sorted `enforces`, plus `argv` (exact order), sorted `requires` and
-  sorted `check_files` for `automated`, or normalized `prompt` (LF line endings,
-  trimmed trailing whitespace) for `manual`. Omit `runbook`, `accepted`,
-  digests and `manual_signoff`.
+  `reqs`, sorted `enforces` (omitted list fields normalize to `[]`), plus `argv`
+  (exact order), sorted `requires` and sorted `check_files` for `automated`, or
+  normalized `prompt` (LF line endings, trailing whitespace trimmed per line
+  and stripped) for `manual`. Omit `runbook`, `accepted`, digests and
+  `manual_signoff`.
 - **Manual prompt (`prompt_digest`)**: SHA-256 over the normalized `prompt`
   stored independently inside `manual_signoff`.
 
 ### Normative specification
 
-For each `spec_digests[req_id]` compute SHA-256 over the requirement title,
-body and acceptance bullets plus the prose and invariants of linked contracts
-in contract ID order. Normalize line endings to LF and trim trailing whitespace.
-Exclude `status`, `trigger`, `arch` and `refs` metadata and contract `pointers`.
-A symbol rename alone therefore does not change the specification digest.
+Normalize text by converting line endings to LF, trimming trailing whitespace
+on each line, and stripping leading/trailing blank lines. For each
+`spec_digests[req_id]`, compute SHA-256 over canonical UTF-8 JSON (sorted keys,
+compact separators) of `{"title": <req title without ## R#:>, "body": <req body
+and acceptance bullets>, "contracts": [{"id": <K####>, "title": <contract title>,
+"body": <contract prose and invariants>}, ...]}` ordered by contract ID.
+Exclude area prose, `status`, `trigger`, `arch` and `refs` metadata, and
+contract `pointers`. A symbol rename alone therefore does not change the
+specification digest.
 
 ### Automated evidence
 
@@ -115,14 +121,17 @@ collects:
 
 Reuse each unchanged file's digest across checks within an invocation.
 Invalidation alone runs no checks. Reuse a cached pass only for the same
-check ID and `composite_digest`.
+check ID and `composite_digest`. Distinguish `code-stale` from `bound` by
+checking whether `.cache/receipts/<check_id>-*.json` contains an older receipt
+for a different digest.
 
 ### Manual evidence
 
-Compare only the direct owning modules' own files (`direct_modules_digest`),
-the `spec_digests` and `prompt_digest`. A change confined to a transitive
-dependency or `global_inputs` can expire automated evidence while leaving a
-manual sign-off current.
+Compare only the deduplicated files of direct owning modules (from `reqs`
+effective `arch` and/or `enforces`, excluding `depends-on` and `global_inputs`,
+serialized as `direct_modules_digest`), the `spec_digests` and `prompt_digest`.
+A change confined to a transitive dependency or `global_inputs` can expire
+automated evidence while leaving a manual sign-off current.
 
 ### File selection
 

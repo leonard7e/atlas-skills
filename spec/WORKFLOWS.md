@@ -44,21 +44,27 @@ speculative drafts, focus files and generic Knowledge entries.
 
 Record unrelated problems as evidence-backed issues without interrupting
 the task. A new fact that contradicts a requirement is a finding. Preserve
-the requirement until the user decides how to resolve the conflict.
+the requirement until the user decides how to resolve the conflict. Before
+recording an `observed` Knowledge entry, execute a reproducible command that
+demonstrates the claim (ask for it if missing).
 
 ### Close
 
-Inspect `atlas affected --paths changed`. For a widely shared module, start
-with the relevant `run-checks --check` targets. Use `--affected` for the
-downstream suite. Report touched modules, unmapped changes, tracked Atlas
-edits, results and outstanding checks briefly. Distinguish a passing run
-from current coverage.
+Inspect `atlas affected --paths changed`. On pure planning or spec-draft turns
+stopping at an intent checkpoint before implementation, run `atlas lint` and
+`atlas affected` without prematurely executing automated checks. Otherwise, for
+a widely shared module, start with relevant `run-checks --check` targets and
+use `--affected` for the downstream suite. Report touched modules, unmapped
+changes, tracked Atlas edits, results and outstanding checks briefly.
+Distinguish a passing run from current coverage.
 
 Batch pending decisions into **one** close-out checkpoint at most. Keep routine
 results separate from decisions. Identify a modified test and what changed
 before asking whether to accept it again. Distinguish that choice from approving
-a new check, removing or downgrading an accepted check, or closing an issue.
-When no decision is due, finish with information alone.
+a new check, removing or changing an accepted check's tier, or closing an
+issue. Never auto-run `atlas accept` in the same turn as `atlas check add|set`
+unless the user explicitly confirmed acceptance of the changed definition. When
+no decision is due, finish with information alone.
 
 Use a focused VCS diff. If the last accepted version cannot be established,
 name the available comparison base and explain the gap.
@@ -68,7 +74,7 @@ name the available comparison base and explain the gap.
 | Action | Who decides |
 | --- | --- |
 | Activate, amend or retire a requirement, or change agreed architecture or roadmap | The user decides the target. Agents draft and apply authorized changes. |
-| Bind a check for the first time, accept changed evidence criteria, or remove / downgrade an accepted check | The user reviews the check, its target, and any removal or tier downgrade (`release` → `work`). See [invalidation](VERIFICATION.md#acceptance-and-invalidation). |
+| Bind a check for the first time, accept changed evidence criteria, or remove / change tier of an accepted check | The user reviews the check, its target, and any removal or tier change (`work` ↔ `release`, especially demoting `work` → `release`). See [invalidation](VERIFICATION.md#acceptance-and-invalidation). |
 | Judge a manual result | The human supplies the sign-off. |
 | Rerun an accepted automated check after a code edit | The main session runs it and derives coverage automatically. |
 | Add or refresh supported Knowledge | The agent records evidence without requesting approval. |
@@ -113,16 +119,19 @@ reproducible command, ask for it before recording the observation.
 
 ## External workers
 
-The harness manages delegation. Record `HEAD` (`<pre-worker-rev>`) before
-delegating. The main session resolves IDs, `path::Symbol` pointers and checks
-and passes a bounded task to the worker. Workers edit only assigned code and
-tests. The main session runs the checks itself, handles acceptance and updates
-state. A worker report alone supplies no proof.
+The harness manages delegation. Delegate from a clean `.agents/atlas/` state
+and record `HEAD` (`<pre-worker-rev>`) before delegating. The main session
+resolves IDs, `path::Symbol` pointers and checks and passes a bounded task to
+the worker. Workers edit only assigned code and tests. The main session runs
+the checks itself, handles acceptance and updates state. A worker report alone
+supplies no proof.
 
 After a worker run, inspect
 `atlas affected --paths changed --base <pre-worker-rev> --scope <ID...>` so
 commits created by the worker cannot bypass the diff check. If this reveals
-tracked Atlas edits, pause acceptance and preserve the diff. Inspect the entire
-`.agents/atlas/` change, including `checks.json`. At close, ask the human to
-choose VCS reversion or explicit ratification via `user-direct`. Never revert
+tracked Atlas edits, pause all tracked `.agents/atlas/` writes and acceptance
+and preserve the diff. Inspect the entire `.agents/atlas/` change, including
+`checks.json`. At close, ask the human to choose restoration from
+`<pre-worker-rev>` or explicit ratification (plus `atlas accept` where bindings
+drifted). Never revert tracked Atlas edits or out-of-scope source edits
 automatically. Content-addressed receipts need no cleanup after a revert.

@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "global_inputs": [
+    "pyproject.toml"
+  ],
+  "checks": [
+    {
+      "id": "chk-preset-unit",
+      "mode": "automated",
+      "tier": "work",
+      "argv": [
+        "python3",
+        "-m",
+        "pytest",
+        "-q",
+        "tests/test_presets.py"
+      ],
+      "requires": [
+        "python3"
+      ],
+      "check_files": [
+        "tests/test_presets.py"
+      ],
+      "reqs": [
+        "A0001:R1"
+      ],
+      "accepted": true,
+      "def_digest": "sha256:fixture-def-chk-preset-unit",
+      "check_files_digest": "sha256:fixture-test-presets",
+      "spec_digests": {
+        "A0001:R1": "sha256:fixture-r1"
+      }
+    },
+    {
+      "id": "chk-preset-load",
+      "mode": "automated",
+      "tier": "release",
+      "argv": [
+        "python3",
+        "-m",
+        "pytest",
+        "-q",
+        "tests/test_preset_pack.py"
+      ],
+      "requires": [
+        "python3"
+      ],
+      "check_files": [
+        "tests/test_preset_pack.py"
+      ],
+      "reqs": [
+        "A0001:R1"
+      ],
+      "accepted": true,
+      "def_digest": "sha256:fixture-def-chk-preset-load",
+      "check_files_digest": "sha256:fixture-test-preset-pack",
+      "spec_digests": {
+        "A0001:R1": "sha256:fixture-r1"
+      }
+    }
+  ]
+}

@@ -108,8 +108,6 @@ slice supplies evidence. The linked specifications contain the settled parts.
 
 ### Contract questions
 
-- **Archive access.** Can global duplicate detection avoid reading archived
-  records during routine work?
 - **Issue closure.** When does a direct request to close an issue already
   satisfy the human checkpoint?
 - **Duplicate-ID receipts.** Should duplicate IDs also block local receipt

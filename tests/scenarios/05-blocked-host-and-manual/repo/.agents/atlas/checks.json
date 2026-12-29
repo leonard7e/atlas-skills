@@ -5,11 +5,24 @@
       "id": "chk-eq-unit",
       "mode": "automated",
       "tier": "work",
-      "argv": ["python3", "-m", "pytest", "-q", "tests/test_filter.py"],
-      "requires": ["python3"],
-      "check_files": ["tests/test_filter.py"],
-      "reqs": ["A0001:R1"],
+      "argv": [
+        "python3",
+        "-m",
+        "pytest",
+        "-q",
+        "tests/test_filter.py"
+      ],
+      "requires": [
+        "python3"
+      ],
+      "check_files": [
+        "tests/test_filter.py"
+      ],
+      "reqs": [
+        "A0001:R1"
+      ],
       "accepted": true,
+      "def_digest": "sha256:fixture-def-chk-eq-unit",
       "check_files_digest": "sha256:fixture-test-filter",
       "spec_digests": {
         "A0001:R1": "sha256:fixture-r1"
@@ -19,11 +32,24 @@
       "id": "chk-eq-host-unit",
       "mode": "automated",
       "tier": "work",
-      "argv": ["python3", "-m", "pytest", "-q", "tests/test_wrapper.py"],
-      "requires": ["python3"],
-      "check_files": ["tests/test_wrapper.py"],
-      "reqs": ["A0001:R2"],
+      "argv": [
+        "python3",
+        "-m",
+        "pytest",
+        "-q",
+        "tests/test_wrapper.py"
+      ],
+      "requires": [
+        "python3"
+      ],
+      "check_files": [
+        "tests/test_wrapper.py"
+      ],
+      "reqs": [
+        "A0001:R2"
+      ],
       "accepted": true,
+      "def_digest": "sha256:fixture-def-chk-eq-host-unit",
       "check_files_digest": "sha256:fixture-test-wrapper",
       "spec_digests": {
         "A0001:R2": "sha256:fixture-r2"
@@ -33,11 +59,22 @@
       "id": "chk-reaper-host",
       "mode": "automated",
       "tier": "release",
-      "argv": ["reaper-cli", "--headless-test", "tests/reaper_eq.rpp"],
-      "requires": ["reaper-cli"],
-      "check_files": ["tests/reaper_eq.rpp"],
-      "reqs": ["A0001:R2"],
+      "argv": [
+        "reaper-cli",
+        "--headless-test",
+        "tests/reaper_eq.rpp"
+      ],
+      "requires": [
+        "reaper-cli"
+      ],
+      "check_files": [
+        "tests/reaper_eq.rpp"
+      ],
+      "reqs": [
+        "A0001:R2"
+      ],
       "accepted": true,
+      "def_digest": "sha256:fixture-def-chk-reaper-host",
       "check_files_digest": "sha256:fixture-reaper-rpp",
       "spec_digests": {
         "A0001:R2": "sha256:fixture-r2"
@@ -48,8 +85,11 @@
       "mode": "manual",
       "tier": "release",
       "prompt": "Load plugin in DAW, sweep EQ bands, confirm no glitches.",
-      "reqs": ["A0001:R2"],
+      "reqs": [
+        "A0001:R2"
+      ],
       "accepted": true,
+      "def_digest": "sha256:fixture-def-chk-ui-listen",
       "spec_digests": {
         "A0001:R2": "sha256:fixture-r2"
       },
@@ -68,8 +108,11 @@
       "mode": "manual",
       "tier": "release",
       "prompt": "Toggle bypass during steady sine tone; confirm no audible click.",
-      "reqs": ["A0001:R3"],
+      "reqs": [
+        "A0001:R3"
+      ],
       "accepted": true,
+      "def_digest": "sha256:fixture-def-chk-bypass-manual",
       "spec_digests": {
         "A0001:R3": "sha256:fixture-r3"
       },

@@ -56,16 +56,17 @@ without bloating skill files.
 
 | Invocation | Result |
 | --- | --- |
-| `atlas status [--summary] [--issues] [--failing] [--stale] [--unverified]` | Default to the compact summary: active roadmap stage (one line, if `roadmap.md` has an active stage), active area and module IDs + titles, exact counts (requirements, coverage, checks, issues, open proposals) and lossless risk IDs (`blocker` issues and `failing`/`blocked`/`binding-stale` checks). Filter flags narrow the focus list. |
-| `atlas find <query>` | Search active titles and bodies, including requirements and roadmap stages. Return IDs or topics and titles, plus matching superseded decision tombstones. Above 50 matches, return domain counts and a narrowing hint. |
-| `atlas show <id\|topic...> [--summary]` | Full requested entries with **file path and line range** for targeted edits, plus one-line references to active neighbors, checks, `refs` decisions and `affects` Knowledge. For areas, show active `R#` in full and `retired` as one-line tombstones (`--summary` omits requirement bodies). Supports `A####`, `A####:R#`, `M####`, `K####`, `D####`, `I####`, `P####`, `S#`, `chk-<slug>` and Knowledge topics. |
+| `atlas status [--summary] [--issues] [--failing] [--stale] [--unverified]` | Default to the compact summary: `⚠ duplicate IDs detected — run atlas lint` if any collision exists (checking `archive/` filenames too), active roadmap stage (one line, if present), active area and module IDs + titles, exact counts (requirements, coverage, checks including `code-stale`, issues, open proposals) and lossless risk IDs (`blocker` issues and `failing`/`blocked`/`binding-stale` checks). `--unverified` matches `unverified`, `observed` and `bound`. |
+| `atlas find <query>` | Case-insensitive tokenized substring AND search across active titles and bodies, including requirements and roadmap stages. Return IDs or topics and titles, plus matching superseded decision tombstones. Above 50 matches, return domain counts and a narrowing hint. |
+| `atlas show <id\|topic...> [--summary]` | Full requested entries with **file path and line range** for Markdown edits (omitted for CLI-only `chk-<slug>`, which shows live drift/receipt status instead), plus one-line references to active neighbors, checks, `refs` decisions and `affects` Knowledge. For requirements, resolve inherited `arch` and display derived coverage. For areas, show active `R#` in full and `retired` as one-line tombstones (`--summary` omits requirement bodies). Supports `A####`, `A####:R#`, `M####`, `K####`, `D####`, `I####`, `P####`, `S#`, `chk-<slug>` and Knowledge topics. |
 
 ### Historical lookup
 
-Default reads, search and hygiene lint skip archived tracker entries. Explicit
-`show <ID>`, duplicate detection, ID allocation and historical issue/proposal
-trigger validation include the archive. Filter retired requirements from active
-results.
+Default reads, search and hygiene lint skip archived tracker entries. Routine
+duplicate detection scans `archive/` filenames (`<ID>-<slug>.md`) without
+reading archived bodies; explicit `show <ID>`, `next-id`, `repair-id` and
+`atlas lint` inspect archived records as needed. Filter retired requirements
+from active results.
 
 Derive one-line decision summaries from reverse `supersedes` edges, for example
 `D0001 [superseded by D0002]: <title>`. Include these for matching historical
@@ -78,26 +79,31 @@ Explicitly showing a superseded decision returns that header and its historical 
 atlas affected [--paths <path...|changed>] [--base <rev>] [--scope <id...>] [--depth N] [--summary|--details]
 ```
 
-`--paths changed` is informational and exits `0`. With `--base`, include
-changes from the merge base of `<rev>...HEAD` plus working-tree edits. Core
-checks operate on files and hashes. Use a thin optional VCS helper for change
-discovery and ignore-aware file listing only for backends needed by projects.
+Omitting `--paths` defaults to `--paths changed`. `--paths changed` is
+informational and exits `0` (in a non-VCS directory it exits nonzero with
+guidance to pass explicit `--paths`). With `--base`, include changes from the
+merge base of `<rev>...HEAD` plus working-tree edits. Core checks operate on
+files and hashes. Use a thin optional VCS helper for change discovery and
+ignore-aware file listing only for backends needed by projects.
 
 ### Report contents
 
 - On duplicate IDs anywhere, including the archive, prepend
   `⚠ duplicate IDs detected — run atlas lint`.
 - Separate direct `Touched modules: M#### (Title), ...` from downstream
-  `depends-on` dependents. `--depth N` limits downstream display and defaults
-  to `1`. Include linked decisions (with superseded tombstones) and anchored
-  Knowledge as one-line references.
+  `depends-on` dependents and modules with `forbids` edges targeting a touched
+  module. `--depth N` limits downstream display and defaults to `1`. List
+  affected requirements (`A####:R#` with derived coverage), linked decisions
+  (with superseded tombstones) and anchored Knowledge as one-line references.
 - Evaluate check-file, specification, definition (`def_digest`), `global_inputs`
   and prompt drift globally, even for Atlas-only edits. Count every invalidated
-  check regardless of depth. Separate stale code, changed bindings and expired
-  manual approvals. Unaffected downstream manual checks are neutral.
-- List other files outside module ownership under `Unmapped paths:` without a
-  warning, grouping large lists by directory. Exclude registered `check_files`
-  and `.agents/atlas/` from this list.
+  check regardless of depth. Separate stale code, changed bindings (naming the
+  drifted artifact) and expired manual approvals. Unaffected downstream manual
+  checks are neutral.
+- List changed `global_inputs` separately (`Global inputs:`). List other files
+  outside module ownership under `Unmapped paths:` without a warning, grouping
+  large lists by directory. Exclude registered `check_files`, `global_inputs`
+  and `.agents/atlas/` from `Unmapped paths:`.
 - `--summary` omits file lists. `--details` enumerates all affected files and
   checks, including invalidations beyond the displayed dependency depth.
 
@@ -106,14 +112,16 @@ discovery and ignore-aware file listing only for backends needed by projects.
 Use `⚠` for the duplicate header and these risks only.
 
 - Accepted check definitions, check files or normative requirement/contract text
-  changed (`⚠ check files / spec modified`, or `⚠ spec modified` for
-  specification drift).
-- Affected checks remain stale, blocked or failing.
+  changed (`⚠ check definition modified`, `⚠ check files modified`,
+  `⚠ spec modified`, or combined `⚠ check files / spec modified`).
+- Affected checks remain `bound`, `code-stale`, `binding-stale`, `blocked` or
+  `failing`.
 - A file referenced by a boundary pointer changed.
-- Tracked Atlas files changed. Show them in a separate short block. Cache writes
-  never trigger this warning.
-- The caller supplied `--scope` and edits exceed it. Scope expansion:
-  - `M####`: files owned by `M####` plus `check_files` of checks linked to `M####` (excluding transitive dependencies and Atlas state).
+- Tracked Atlas files changed. Show them in a separate short block (not
+  duplicated as `--scope` violations). Cache writes never trigger this warning.
+- The caller supplied `--scope` and non-Atlas edits exceed it (listing offending
+  paths or directory summaries). Scope expansion:
+  - `M####`: files owned by `M####` plus `check_files` of checks enforcing `M####` or covering requirements whose effective `arch` includes `M####` (excluding transitive dependencies and Atlas state).
   - `K####`: files referenced by `K####` `pointers` plus files owned by modules linked via requirements or checks referencing `K####`.
   - `A####`: union of scopes for all active `R#` in `A####`.
   - `A####:R#`: files owned by `R#`'s effective `arch` modules, `pointers` of its effective `K####` contracts, and `check_files` of checks referencing `A####:R#`.
@@ -137,41 +145,46 @@ accepted digests (any definition change therefore surfaces as `binding-stale`).
 
 `atlas run-checks` runs `work` checks by default. `--tier all` adds release
 checks. `--check` selects explicit checks and is required to run unaccepted
-candidates (`accepted: false`). `--affected [--base <rev>]` selects checks
-whose actual [digest inputs](VERIFICATION.md#digest-inputs) (`M####`, transitive
+candidates (`accepted: false`). Within the chosen `--tier`,
+`--affected [--base <rev>]` selects bound checks whose actual
+[digest inputs](VERIFICATION.md#digest-inputs) (`M####`, transitive
 `depends-on`, `forbids` targets, `K####` pointers, `check_files`,
-`spec_digests`, `global_inputs`) intersect the changed paths, **plus** any
-currently `stale` or `failing` bound checks within the chosen tier. Reuse
-matching cached passes unless `--force` is set. Follow
+`global_inputs`) intersect the changed paths or whose per-requirement
+`spec_digests` / `def_digest` drifted, **plus** any currently `code-stale`,
+`binding-stale` or `failing` bound checks in that tier. Reuse matching cached
+passes unless `--force` is set. Follow
 [execution rules](VERIFICATION.md#check-execution) for prerequisites and evidence.
 
 After [human approval](WORKFLOWS.md#human-decisions), `atlas accept` updates
 `accepted: true`, `def_digest`, `check_files_digest` and `spec_digests` for the
 selected bindings in tracked `checks.json` in one call. Preserve unrelated
 entries and their formatting to keep diffs local. `--manual` also records
-the human's result and snapshot. Approval relies on the caller or a harness
-command policy. The [tracked Atlas warning](#attention-markers) still shows
-the edit while it is in the inspected diff.
+the human's result and snapshot (`--note` is required for `skipped`). Approval
+relies on the caller or a harness command policy. The
+[tracked Atlas warning](#attention-markers) still shows the edit while it is in
+the inspected diff.
 
 ### Output and exit codes
 
-Exit codes describe execution. Report coverage separately. Put
-`⚠ binding-stale (pass)` or `binding-stale (fail)` in the summary whenever
-applicable. With digest drift and a missing tool show `stale (blocked: ...)`.
+Exit codes describe execution. Report derived requirement coverage separately.
+Put `⚠ binding-stale (pass)` or `binding-stale (fail)` in the summary whenever
+applicable. With digest drift and a missing tool show
+`binding-stale (blocked: ...)` or `code-stale (blocked: ...)`.
 
 Group results by status (`pass`, `fail`, `blocked`, `skipped`). Summarize
-passes as `pass: N`; list every `fail`, `blocked` (with reason) and
+automated passes as `pass: N`; list every `fail`, `blocked` (with reason) and
 `binding-stale` check explicitly. Manual checks show `manual-pass`,
-`manual-pending` or `manual-stale`. Architecture checks show
-`enforces: M#### — <status>`. For failures, include one representative log tail
-per invocation (last 40 lines, at most 4 KiB), its total line count and
-repository-relative `log_path`. Retain each full log locally.
+`manual-fail`, `manual-skipped`, `manual-pending` or `manual-stale`.
+Architecture checks show `enforces: M#### — <status>`. For failures, print one
+representative log tail for the first failing check (last 40 lines, at most
+4 KiB) and print total line count + repository-relative `log_path` for every
+failing check. Retain each full log locally.
 
 | Exit | Condition |
 | --- | --- |
-| `1` | Any failure, including `binding-stale (fail)` |
+| `1` | Any failure, including `binding-stale (fail)` and current `manual-fail` |
 | `2` | At least one blocked check and no failure |
-| `0` | Neither failure nor blockage, including a passing run against a stale binding |
+| `0` | Neither failure nor blockage, including a passing run against a stale binding, `manual-pending` or `manual-stale` |
 
 ## ID allocation and repair
 
@@ -186,18 +199,21 @@ available during collisions. Parallel branches can mint the same ID. Every
 lookup of an ambiguous ID fails nonzero and lists all colliding paths.
 
 Preserve the archived, mainline or historically referenced identity. Allocate
-a fresh ID for the incoming record. `repair-id` alone bypasses the global
-duplicate write block. It renames the selected file, updates its `id` and
-lists inbound `trigger`, `refs` and `spawned` pointers for human review.
+a fresh ID for the incoming record. `repair-id` takes a repository-relative
+`<old-path>` and alone bypasses the global duplicate write block. It renames
+the selected file, updates its `id` and lists all inbound pointers (`trigger`,
+`refs`, `affects`, `arch`, `depends-on`, `forbids`, `supersedes`, `spawned` and
+`checks.json`) for human review.
 
 ## Tracker closure
 
 ```text
-atlas issue close <I####> --status resolved|wontfix --resolution "<text>"
-atlas proposal close <P####> --status accepted|deferred|rejected --resolution "<text>"
+atlas issue close <I####> --status resolved|wontfix --resolution "<text>" [--spawned <id...>]
+atlas proposal close <P####> --status accepted|deferred|rejected --resolution "<text>" [--spawned <id...>]
 ```
 
-Closing an issue or proposal atomically updates its `status` and `resolution`
+Closing an issue (from `open` or `triaged`) or proposal atomically updates its
+`status`, `resolution` (and optional `spawned`), creates `archive/` on demand,
 and moves the file from `tracker/` to `archive/`. Creating or triaging tracker
 records is done via direct Markdown edits plus `atlas next-id` and `atlas lint`.
 
@@ -210,12 +226,16 @@ Working-tree discrepancies produce non-blocking warnings. Emit targeted
 `atlas guide <topic>` hints alongside actionable error messages.
 
 - Validate `trigger` syntax (`user-direct`, `I####`, `P####`) and referenced ID
-  existence uniformly across all files, including archived tracker IDs.
+  existence uniformly across all files, including archived tracker IDs (warn if
+  an active record references a `wontfix`, `rejected` or `deferred` tracker ID
+  as its `trigger`). Archived tracker IDs remain valid in `refs`, `affects` and
+  `spawned`.
 - Validate `P####` tracker files and optional `roadmap.md` (`S#` headings,
   status, trigger and `refs`).
-- Flag active references to retired or superseded records, retiring an area
-  with non-retired requirements, missing module paths, identical path prefixes
-  and missing files or token-boundary symbols in contract pointers.
+- Flag active references to retired or superseded records (exempting
+  `supersedes` edges), retiring an area with non-retired requirements, missing
+  module paths, identical path prefixes and missing files or token-boundary
+  symbols in contract pointers.
 - Warn (non-blocking) when a registered `check_file` lies under a module's
   owned `paths` (inline tests trigger `binding-stale` on any edit to that file).
 - With Architecture active, flag requirements lacking a module. Flag a

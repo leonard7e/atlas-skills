@@ -5,11 +5,25 @@
       "id": "chk-gain-scale",
       "mode": "automated",
       "tier": "work",
-      "argv": ["python3", "-m", "pytest", "-q", "-k", "test_linear_scaling"],
-      "requires": ["python3"],
-      "check_files": ["tests/test_gain.py"],
-      "reqs": ["A0001:R1"],
+      "argv": [
+        "python3",
+        "-m",
+        "pytest",
+        "-q",
+        "-k",
+        "test_linear_scaling"
+      ],
+      "requires": [
+        "python3"
+      ],
+      "check_files": [
+        "tests/test_gain.py"
+      ],
+      "reqs": [
+        "A0001:R1"
+      ],
       "accepted": true,
+      "def_digest": "sha256:fixture-def-chk-gain-scale",
       "check_files_digest": "sha256:fixture-test-gain",
       "spec_digests": {
         "A0001:R1": "sha256:fixture-spec-r1"
@@ -19,11 +33,25 @@
       "id": "chk-gain-clamp",
       "mode": "automated",
       "tier": "work",
-      "argv": ["python3", "-m", "pytest", "-q", "-k", "test_negative_gain_clamped"],
-      "requires": ["python3"],
-      "check_files": ["tests/test_gain.py"],
-      "reqs": ["A0001:R2"],
+      "argv": [
+        "python3",
+        "-m",
+        "pytest",
+        "-q",
+        "-k",
+        "test_negative_gain_clamped"
+      ],
+      "requires": [
+        "python3"
+      ],
+      "check_files": [
+        "tests/test_gain.py"
+      ],
+      "reqs": [
+        "A0001:R2"
+      ],
       "accepted": true,
+      "def_digest": "sha256:fixture-def-chk-gain-clamp",
       "check_files_digest": "sha256:fixture-test-gain",
       "spec_digests": {
         "A0001:R2": "sha256:fixture-spec-r2"

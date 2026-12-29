@@ -9,6 +9,15 @@ from pathlib import Path
 from atlas_cli import __version__
 from atlas_cli.commands_core import cmd_init, cmd_lint, cmd_next_id, cmd_repair_id
 from atlas_cli.commands_read import cmd_affected, cmd_find, cmd_show, cmd_status
+from atlas_cli.commands_write import (
+    cmd_accept,
+    cmd_check_add,
+    cmd_check_global_inputs,
+    cmd_check_remove,
+    cmd_check_set,
+    cmd_run_checks,
+    cmd_tracker_close,
+)
 from atlas_cli.guides import TOPIC_SUMMARIES, cmd_guide
 from atlas_cli.model import find_workspace_root
 
@@ -77,6 +86,69 @@ def build_parser() -> argparse.ArgumentParser:
     p_aff.add_argument("--summary", action="store_true", help="Omit file lists")
     p_aff.add_argument("--details", action="store_true", help="Enumerate all affected files without grouping")
 
+    # check subcommands
+    p_check = sub.add_parser("check", help="Manage checks.json definitions (CLI-only)")
+    chk_sub = p_check.add_subparsers(dest="check_cmd", metavar="<action>")
+
+    p_cadd = chk_sub.add_parser("add", help="Register a candidate check (accepted: false)")
+    p_cadd.add_argument("check_id", help="Check ID (chk-<kebab-slug>)")
+    p_cadd.add_argument("--mode", required=True, choices=["automated", "manual"])
+    p_cadd.add_argument("--tier", required=True, choices=["work", "release"])
+    p_cadd.add_argument("--reqs", nargs="*", default=[])
+    p_cadd.add_argument("--enforces", nargs="*", default=[])
+    p_cadd.add_argument("--argv", nargs="+", default=[])
+    p_cadd.add_argument("--check-files", nargs="+", default=[])
+    p_cadd.add_argument("--requires", nargs="+", default=[])
+    p_cadd.add_argument("--prompt", default=None)
+    p_cadd.add_argument("--runbook", default=None)
+
+    p_cset = chk_sub.add_parser("set", help="Modify an existing check without updating accepted digests")
+    p_cset.add_argument("check_id", help="Check ID (chk-<kebab-slug>)")
+    p_cset.add_argument("--tier", choices=["work", "release"], default=None)
+    p_cset.add_argument("--reqs", nargs="*", default=None)
+    p_cset.add_argument("--enforces", nargs="*", default=None)
+    p_cset.add_argument("--argv", nargs="+", default=None)
+    p_cset.add_argument("--check-files", nargs="+", default=None)
+    p_cset.add_argument("--requires", nargs="*", default=None)
+    p_cset.add_argument("--prompt", default=None)
+    p_cset.add_argument("--runbook", default=None)
+
+    p_crm = chk_sub.add_parser("remove", help="Remove a check entry from checks.json")
+    p_crm.add_argument("check_id", help="Check ID to remove")
+
+    p_cgi = chk_sub.add_parser("global-inputs", help="Inspect or update top-level global_inputs in checks.json")
+    p_cgi.add_argument("--set", dest="set_paths", nargs="+", default=None)
+    p_cgi.add_argument("--clear", action="store_true")
+
+    p_run = sub.add_parser("run-checks", help="Execute checks, write local receipts/logs, and report coverage")
+    p_run.add_argument("--tier", choices=["work", "all"], default="work")
+    p_run.add_argument("--check", dest="checks", nargs="+", default=None)
+    p_run.add_argument("--affected", action="store_true")
+    p_run.add_argument("--base", default=None)
+    p_run.add_argument("--force", action="store_true")
+
+    p_acc = sub.add_parser("accept", help="Accept check bindings (and optional manual sign-off) after human approval")
+    p_acc.add_argument("check_ids", nargs="+", metavar="<chk-id>")
+    p_acc.add_argument("--manual", choices=["pass", "fail", "skipped"], default=None)
+    p_acc.add_argument("--note", default=None)
+
+    # issue / proposal close
+    p_iss = sub.add_parser("issue", help="Atomic issue closure (archives from tracker/ to archive/)")
+    iss_sub = p_iss.add_subparsers(dest="issue_cmd", metavar="<action>")
+    p_iclose = iss_sub.add_parser("close", help="Close and archive an issue")
+    p_iclose.add_argument("record_id", help="Issue ID (I####)")
+    p_iclose.add_argument("--status", required=True, choices=["resolved", "wontfix"])
+    p_iclose.add_argument("--resolution", required=True)
+    p_iclose.add_argument("--spawned", nargs="+", default=None)
+
+    p_prop = sub.add_parser("proposal", help="Atomic proposal closure (archives from tracker/ to archive/)")
+    prop_sub = p_prop.add_subparsers(dest="proposal_cmd", metavar="<action>")
+    p_pclose = prop_sub.add_parser("close", help="Close and archive a proposal")
+    p_pclose.add_argument("record_id", help="Proposal ID (P####)")
+    p_pclose.add_argument("--status", required=True, choices=["accepted", "deferred", "rejected"])
+    p_pclose.add_argument("--resolution", required=True)
+    p_pclose.add_argument("--spawned", nargs="+", default=None)
+
     sub.add_parser(
         "lint",
         help="Validate workspace schema, triggers (user-direct|I####|P####), links, pointers, and checks",
@@ -113,9 +185,44 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+_CHECK_FLAGS = {
+    "--mode",
+    "--tier",
+    "--reqs",
+    "--enforces",
+    "--argv",
+    "--check-files",
+    "--requires",
+    "--prompt",
+    "--runbook",
+    "--root",
+    "-h",
+    "--help",
+}
+
+
+def _extract_check_argv(raw_argv: list[str]) -> tuple[list[str], list[str] | None]:
+    """Extract tokens after `--argv` for `atlas check add|set` so child flags (-m, -q, -c) pass through."""
+    if "--argv" not in raw_argv:
+        return raw_argv, None
+    idx = raw_argv.index("--argv")
+    extracted: list[str] = []
+    j = idx + 1
+    while j < len(raw_argv) and raw_argv[j] not in _CHECK_FLAGS:
+        extracted.append(raw_argv[j])
+        j += 1
+    cleaned = raw_argv[:idx] + raw_argv[j:]
+    return cleaned, extracted
+
+
 def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    extracted_argv: list[str] | None = None
+    if len(raw_argv) >= 2 and "check" in raw_argv and ("add" in raw_argv or "set" in raw_argv):
+        raw_argv, extracted_argv = _extract_check_argv(raw_argv)
+
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_argv)
 
     if not args.command:
         parser.print_help()
@@ -156,6 +263,75 @@ def main(argv: list[str] | None = None) -> int:
             summary=args.summary,
             details=args.details,
         )
+    if args.command == "check":
+        if args.check_cmd == "add":
+            return cmd_check_add(
+                root,
+                check_id=args.check_id,
+                mode=args.mode,
+                tier=args.tier,
+                reqs=args.reqs,
+                enforces=args.enforces,
+                argv=extracted_argv if extracted_argv is not None else args.argv,
+                check_files=args.check_files,
+                requires=args.requires,
+                prompt=args.prompt,
+                runbook=args.runbook,
+            )
+        if args.check_cmd == "set":
+            return cmd_check_set(
+                root,
+                check_id=args.check_id,
+                tier=args.tier,
+                reqs=args.reqs,
+                enforces=args.enforces,
+                argv=extracted_argv if extracted_argv is not None else args.argv,
+                check_files=args.check_files,
+                requires=args.requires,
+                prompt=args.prompt,
+                runbook=args.runbook,
+            )
+        if args.check_cmd == "remove":
+            return cmd_check_remove(root, args.check_id)
+        if args.check_cmd == "global-inputs":
+            return cmd_check_global_inputs(root, args.set_paths, args.clear)
+        parser.parse_args(["check", "--help"])
+        return 1
+    if args.command == "run-checks":
+        return cmd_run_checks(
+            root,
+            tier=args.tier,
+            explicit_checks=args.checks,
+            affected=args.affected,
+            base_rev=args.base,
+            force=args.force,
+        )
+    if args.command == "accept":
+        return cmd_accept(root, check_ids=args.check_ids, manual_status=args.manual, note=args.note)
+    if args.command == "issue":
+        if args.issue_cmd == "close":
+            return cmd_tracker_close(
+                root,
+                kind="issue",
+                record_id=args.record_id,
+                status=args.status,
+                resolution=args.resolution,
+                spawned=args.spawned,
+            )
+        parser.parse_args(["issue", "--help"])
+        return 1
+    if args.command == "proposal":
+        if args.proposal_cmd == "close":
+            return cmd_tracker_close(
+                root,
+                kind="proposal",
+                record_id=args.record_id,
+                status=args.status,
+                resolution=args.resolution,
+                spawned=args.spawned,
+            )
+        parser.parse_args(["proposal", "--help"])
+        return 1
     if args.command == "lint":
         return cmd_lint(root)
     if args.command == "next-id":

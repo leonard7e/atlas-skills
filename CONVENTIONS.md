@@ -1,6 +1,6 @@
 # Atlas Conventions
 
-`convention-version: 0.12-draft`
+`convention-version: 0.13-draft`
 
 Atlas helps people and coding agents work on large projects across sessions.
 When the codebase no longer fits in context, agents can overlook a requirement,
@@ -43,7 +43,8 @@ Adopt domains incrementally. Unused domains stay silent in prompts and status.
 | Checks & Receipts | Which project checks support a claim, and are their results current? |
 | Roadmap | Which delivery stages span areas and modules? |
 
-Proposals and Roadmap are optional and deferred beyond `v0.1`.
+Proposals (`P####`) and Roadmap (`roadmap.md`, `S#`) are optional and stay
+dormant until created.
 
 ### Explicit non-goals
 
@@ -60,8 +61,21 @@ Proposals and Roadmap are optional and deferred beyond `v0.1`.
 ### Language and delivery
 
 Target-project data uses the repository language recorded once in its `AGENTS.md`.
-Conversation language stays in chat. At runtime the core `atlas` skill and lean
-`ref/` files carry shared guidance once. Sub-skills refer to it.
+Conversation language stays in chat.
+
+At runtime, Atlas uses a flat-installed **hub-and-spoke** skill family:
+
+- **`atlas`** (hub): universal work loop, core safeguards and one-line routing
+  to focused sub-skills.
+- **Focused sub-skills** (loaded on demand when actively editing that domain or
+  running an audit): `atlas-compass` (Compass + optional `roadmap.md`),
+  `atlas-arch` (Modules, Contracts, Decisions), `atlas-knowledge` (Knowledge),
+  `atlas-tracker` (`I####` + `P####`), and `atlas-audit` (`adopt` + `converge`).
+
+Skills stay terse without `ref/` chains. Detailed step-by-step recipes and
+minimal examples are delivered on demand via `atlas guide <topic>`, while
+schema fields, lifecycle transitions and trigger rules live in `atlas --help`
+and actionable `atlas lint` messages.
 
 ## Specification index
 
@@ -84,9 +98,6 @@ slice supplies evidence. The linked specifications contain the settled parts.
 - **Frontmatter parser.** Compare a small Python stdlib reader/writer for flat
   scalars and scalar lists with PyYAML. Check hand edits, VCS diffs and GitHub
   rendering against the [file formats](spec/SCHEMA.md#storage-and-file-formats).
-- **Skill boundaries.** Validate a minimal task-oriented set (`atlas`,
-  `atlas-work`, `atlas-converge`, `atlas-adopt`) against a domain split before
-  drafting skills.
 - **Cross-repository tracking.** Prototype portable `export` / `import` between
   Synth and `faust-grip`. Decide authoritative ownership and the optional local
   `--target <alias>` convenience.
@@ -97,23 +108,9 @@ slice supplies evidence. The linked specifications contain the settled parts.
 
 ### Contract questions
 
-- **Coverage.** When several checks disagree, how should a current failure,
-  stale binding, missing receipt or pending manual review combine into a single
-  requirement state? Preserve the [defined cases](spec/VERIFICATION.md#coverage).
 - **Archive access.** Can global duplicate detection avoid reading archived
   records during routine work?
-- **Scope.** How should contract, area and requirement IDs expand for
-  [scope reporting](spec/CLI.md#impact)? Only module expansion is fully specified.
-- **Orientation.** How should “What's next?” locate and weigh blockers,
-  failing checks, triaged issues and missing coverage from a compact index?
 - **Issue closure.** When does a direct request to close an issue already
   satisfy the human checkpoint?
-- **Check selection.** Should `run-checks --affected` include checks invalidated
-  only by specification edits, contract pointers or `forbids` targets? How
-  should selection account for a branch comparison?
-- **Evidence storage.** How are [digest inputs](spec/VERIFICATION.md#digest-inputs)
-  serialized, and where does the accepted prompt digest live independently
-  of a manual sign-off?
-- **Record changes.** Specify area status, module defaults beyond minimal
-  records and how edits replace inherited references atomically. Decide whether
-  duplicate IDs also block local receipt writes.
+- **Duplicate-ID receipts.** Should duplicate IDs also block local receipt
+  writes during `atlas run-checks`, or only block tracked Atlas writes?

@@ -17,21 +17,30 @@ pair IDs with short titles, such as `K0004 (Audio-Thread Lock-Free)`.
 
 ### Start
 
-For “What's next?” or a cold start, use `atlas status --summary` for orientation.
-Narrow with `atlas find`, then request relevant entries with `atlas show`.
-With known paths, start at [impact](CLI.md#impact). Follow links for applicable
+For “What's next?” or a cold start, use `atlas status` for orientation (it shows
+the active roadmap stage when present, counts, and lossless risk IDs). Narrow
+with `atlas find`, then request relevant entries with `atlas show`. With known
+paths, start at [impact](CLI.md#impact). Follow links for applicable
 requirements, decisions, facts and checks. Keep unrelated areas out of context.
 
 Work against an active target can begin immediately. For changed intent,
 confirm the proposed outcome up front. An explicit user instruction already
 authorizes the change it describes.
 
+For larger new features or cross-area planning, draft requirements (`draft`)
+and architecture records (`proposed`) — plus a human-initiated `P####` or `S#`
+roadmap stage when used — and present them in **one** combined intent
+checkpoint before activating and building.
+
 ### Build
 
-Implement against the agreed target. Only the main session writes Atlas state,
-using validating CLI commands. Humans may edit plain text directly and run
-`atlas lint`. Keep session notes local to the conversation. Avoid speculative
-drafts, focus files and generic Knowledge entries.
+Implement against the agreed target. Only the main session writes Atlas state.
+Edit plain-text Markdown files (`compass/`, `architecture/`, `knowledge/`,
+`tracker/`, `roadmap.md`) directly with `atlas next-id` and validate with
+`atlas lint`. Always mutate `checks.json` via `atlas check` / `atlas accept`,
+and close tracker records atomically via `atlas issue close` /
+`atlas proposal close`. Keep session notes local to the conversation. Avoid
+speculative drafts, focus files and generic Knowledge entries.
 
 Record unrelated problems as evidence-backed issues without interrupting
 the task. A new fact that contradicts a requirement is a finding. Preserve
@@ -48,8 +57,8 @@ from current coverage.
 Batch pending decisions into **one** close-out checkpoint at most. Keep routine
 results separate from decisions. Identify a modified test and what changed
 before asking whether to accept it again. Distinguish that choice from approving
-a new check or closing an issue. When no decision is due, finish with information
-alone.
+a new check, removing or downgrading an accepted check, or closing an issue.
+When no decision is due, finish with information alone.
 
 Use a focused VCS diff. If the last accepted version cannot be established,
 name the available comparison base and explain the gap.
@@ -59,12 +68,12 @@ name the available comparison base and explain the gap.
 | Action | Who decides |
 | --- | --- |
 | Activate, amend or retire a requirement, or change agreed architecture or roadmap | The user decides the target. Agents draft and apply authorized changes. |
-| Bind a check for the first time or accept changed evidence criteria | The user reviews the check and its target. See [invalidation](VERIFICATION.md#acceptance-and-invalidation). |
+| Bind a check for the first time, accept changed evidence criteria, or remove / downgrade an accepted check | The user reviews the check, its target, and any removal or tier downgrade (`release` → `work`). See [invalidation](VERIFICATION.md#acceptance-and-invalidation). |
 | Judge a manual result | The human supplies the sign-off. |
 | Rerun an accepted automated check after a code edit | The main session runs it and derives coverage automatically. |
 | Add or refresh supported Knowledge | The agent records evidence without requesting approval. |
 | Report, triage or close an issue | Either party can report evidence. The user triages and confirms closure. |
-| Initiate a proposal | Only a human may initiate one. Agents never suggest, invent or file proposals independently. |
+| Initiate or close a proposal | Only a human may initiate, accept, defer or reject a proposal. Agents never suggest, invent or file proposals independently. |
 
 Routine work therefore has no pre-work approval. Target changes allow at most
 two checkpoints in total, one for intent and one at close.
@@ -77,13 +86,13 @@ Every change to Compass, Architecture or Roadmap needs an authorized trigger.
   Apply it at the next checkpoint without creating a ticket. Use this trigger
   for a later amendment after a `wontfix` closure.
 - A triaged `I####` connects the change to an evidenced finding.
-- An accepted human `P####` connects it to a planned direction once proposals
-  are supported.
+- An accepted human `P####` connects it to a planned direction.
 
-See [trigger storage](SCHEMA.md#relationships-and-triggers) for bootstrap rules.
-Amend a requirement, module or contract in place when its identity continues.
-VCS preserves the history. Retire or supersede concepts being dropped, split or
-replaced. Supersede decision records to retain earlier reasoning.
+See [trigger storage](SCHEMA.md#relationships-and-triggers) for bootstrap rules
+and uniform `atlas lint` validation. Amend a requirement, module or contract
+in place when its identity continues. VCS preserves the history. Retire or
+supersede concepts being dropped, split or replaced. Supersede decision
+records to retain earlier reasoning.
 
 For a split or merge, establish new owners first. Review inherited mappings,
 contract pointers, dependencies, decision references and checks before
@@ -104,13 +113,16 @@ reproducible command, ask for it before recording the observation.
 
 ## External workers
 
-The harness manages delegation. The main session resolves IDs, `path::Symbol`
-pointers and checks and passes a bounded task to the worker. Workers edit
-only assigned code and tests. The main session runs the checks itself,
-handles acceptance and updates state. A worker report alone supplies no proof.
+The harness manages delegation. Record `HEAD` (`<pre-worker-rev>`) before
+delegating. The main session resolves IDs, `path::Symbol` pointers and checks
+and passes a bounded task to the worker. Workers edit only assigned code and
+tests. The main session runs the checks itself, handles acceptance and updates
+state. A worker report alone supplies no proof.
 
-If `atlas affected --paths changed --scope <ID...>` reveals tracked Atlas edits
-after a worker run, pause acceptance and preserve the diff. Inspect the entire
+After a worker run, inspect
+`atlas affected --paths changed --base <pre-worker-rev> --scope <ID...>` so
+commits created by the worker cannot bypass the diff check. If this reveals
+tracked Atlas edits, pause acceptance and preserve the diff. Inspect the entire
 `.agents/atlas/` change, including `checks.json`. At close, ask the human to
 choose VCS reversion or explicit ratification via `user-direct`. Never revert
 automatically. Content-addressed receipts need no cleanup after a revert.

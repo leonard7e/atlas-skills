@@ -82,7 +82,7 @@ for skill in "${SKILLS[@]}"; do
   fi
 done
 
-# 2. Install `atlas` CLI
+# 2. Install `atlas` CLI (and bundle skills inside LIB_DIR for `atlas install-skills`)
 rm -f "${BIN_DIR}/atlas"
 if [[ "$MODE" == "symlink" ]]; then
   ln -s "${REPO_DIR}/cli/atlas" "${BIN_DIR}/atlas"
@@ -91,6 +91,10 @@ else
   mkdir -p "${LIB_DIR}/atlas_cli"
   cp "${REPO_DIR}/cli/atlas" "${LIB_DIR}/atlas"
   cp "${REPO_DIR}/cli/atlas_cli/"*.py "${LIB_DIR}/atlas_cli/"
+  for skill in "${SKILLS[@]}"; do
+    mkdir -p "${LIB_DIR}/skills/${skill}"
+    cp "${REPO_DIR}/skills/${skill}/SKILL.md" "${LIB_DIR}/skills/${skill}/SKILL.md"
+  done
   chmod +x "${LIB_DIR}/atlas"
   cat > "${BIN_DIR}/atlas" <<EOF
 #!/usr/bin/env bash

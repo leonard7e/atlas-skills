@@ -39,7 +39,127 @@ INACTIVE_TRIGGER_STATUS = {"wontfix", "rejected", "deferred"}
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
-def cmd_init(root: Path, language: str = "English") -> int:
+BUNDLED_SKILLS = (
+    "atlas",
+    "atlas-compass",
+    "atlas-arch",
+    "atlas-knowledge",
+    "atlas-tracker",
+    "atlas-audit",
+)
+
+
+def _find_bundled_skills_dir() -> Path | None:
+    here = Path(__file__).resolve()
+    for parent in (here.parents[1], here.parents[2]):
+        cand = parent / "skills"
+        if (cand / "atlas" / "SKILL.md").is_file():
+            return cand
+    return None
+
+
+def _find_cli_source_dir() -> Path | None:
+    cand = Path(__file__).resolve().parents[1]
+    if (cand / "atlas").is_file() and (cand / "atlas_cli").is_dir():
+        return cand
+    return None
+
+
+def cmd_install_skills(
+    root: Path,
+    *,
+    target_dir: Path | None = None,
+    vendor_cli: bool = False,
+    uninstall: bool = False,
+) -> int:
+    import shutil
+
+    skills_dst = (target_dir if target_dir else root / ".agents" / "skills").resolve()
+    vendored_lib = root / ".agents" / "atlas-cli"
+    vendored_bin = root / ".agents" / "bin" / "atlas"
+
+    if uninstall:
+        removed: list[str] = []
+        for skill in BUNDLED_SKILLS:
+            d = skills_dst / skill
+            if d.exists() or d.is_symlink():
+                if d.is_symlink():
+                    d.unlink()
+                else:
+                    shutil.rmtree(d)
+                removed.append(skill)
+        if vendored_bin.exists() or vendored_bin.is_symlink():
+            vendored_bin.unlink()
+        if vendored_lib.exists():
+            shutil.rmtree(vendored_lib)
+        print(
+            f"Uninstalled {len(removed)} Atlas skill(s) from {skills_dst}"
+            + (" and removed vendored CLI." if not vendored_lib.exists() else ".")
+        )
+        return 0
+
+    skills_src = _find_bundled_skills_dir()
+    if skills_src is None:
+        print(
+            "Error: bundled skills directory not found alongside the atlas CLI. "
+            "Reinstall atlas using install.sh.",
+            file=sys.stderr,
+        )
+        return 1
+
+    skills_dst.mkdir(parents=True, exist_ok=True)
+    for skill in BUNDLED_SKILLS:
+        src_file = skills_src / skill / "SKILL.md"
+        if not src_file.is_file():
+            print(f"Error: missing bundled skill file {src_file}", file=sys.stderr)
+            return 1
+        dst_dir = skills_dst / skill
+        if dst_dir.is_symlink():
+            dst_dir.unlink()
+        elif dst_dir.exists():
+            shutil.rmtree(dst_dir)
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_file, dst_dir / "SKILL.md")
+
+    try:
+        shown_dst = skills_dst.relative_to(root.resolve()).as_posix()
+    except ValueError:
+        shown_dst = str(skills_dst)
+    print(f"Installed {len(BUNDLED_SKILLS)} flat Atlas skills to {shown_dst}/")
+
+    if vendor_cli:
+        cli_src = _find_cli_source_dir()
+        if cli_src is None:
+            print("Error: CLI source directory not found for --vendor-cli.", file=sys.stderr)
+            return 1
+        if vendored_lib.exists():
+            shutil.rmtree(vendored_lib)
+        (vendored_lib / "atlas_cli").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(cli_src / "atlas", vendored_lib / "atlas")
+        for py in sorted((cli_src / "atlas_cli").glob("*.py")):
+            shutil.copy2(py, vendored_lib / "atlas_cli" / py.name)
+        vendored_lib.joinpath("atlas").chmod(0o755)
+
+        vendored_bin.parent.mkdir(parents=True, exist_ok=True)
+        vendored_bin.write_text(
+            '#!/usr/bin/env bash\n'
+            'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"\n'
+            'exec python3 "${SCRIPT_DIR}/../atlas-cli/atlas" "$@"\n',
+            encoding="utf-8",
+        )
+        vendored_bin.chmod(0o755)
+        print("Vendored Atlas CLI to .agents/bin/atlas (add .agents/bin to PATH)")
+
+    return 0
+
+
+def cmd_init(
+    root: Path,
+    language: str = "English",
+    *,
+    with_skills: bool = False,
+    vendor_cli: bool = False,
+) -> int:
     atlas_dir = root / ".agents" / "atlas"
     atlas_dir.mkdir(parents=True, exist_ok=True)
 
@@ -75,6 +195,8 @@ def cmd_init(root: Path, language: str = "English") -> int:
         )
 
     print(f"Initialized Atlas workspace at {atlas_dir.relative_to(root).as_posix()}/")
+    if with_skills or vendor_cli:
+        return cmd_install_skills(root, vendor_cli=vendor_cli)
     return 0
 
 

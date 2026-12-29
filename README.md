@@ -40,8 +40,14 @@ Skills stay terse without `ref/` chains. Detailed step-by-step recipes and minim
 
 ## Quick Start in a Target Repository
 
+Run directly inside any target repository (no path to `atlas-skills` needed):
+
 ```bash
-atlas init                   # initialize .agents/atlas/ and minimal AGENTS.md pointer
+atlas init --with-skills     # initialize .agents/atlas/ AND install 6 flat skills into .agents/skills/
+atlas install-skills         # install or refresh .agents/skills/ in an existing repo
+atlas install-skills --vendor-cli   # also vendor stdlib CLI into .agents/bin/atlas (for remote VMs)
+atlas install-skills --uninstall    # remove only Atlas skills (keeps .agents/atlas/ and other skills)
+
 atlas status                 # compact orientation: roadmap stage, counts, lossless risk IDs
 atlas lint                   # validate schema, triggers, links, pointers, and checks
 atlas affected --paths changed

@@ -35,10 +35,17 @@ separately.
 
 ## Workspace initialization
 
-`atlas init` establishes the [workspace](SCHEMA.md#storage-and-file-formats)
-and maintains only a one-line pointer and repository language in the project's
-existing `AGENTS.md`. For Git and jj it writes `/.cache/` as the sole line of
-`.agents/atlas/.gitignore`. Other backends use their native ignore rules.
+`atlas init [--with-skills] [--vendor-cli]` establishes the
+[workspace](SCHEMA.md#storage-and-file-formats) and maintains only a one-line
+pointer and repository language in the project's existing `AGENTS.md`. For Git
+and jj it writes `/.cache/` as the sole line of `.agents/atlas/.gitignore`.
+Other backends use their native ignore rules.
+
+`atlas install-skills [--target <dir>] [--vendor-cli] [--uninstall]` copies the
+six flat Atlas skills into `<repo>/.agents/skills/<skill>/SKILL.md` (so
+repo-local agents such as Antigravity discover them directly from VCS without
+touching `.agents/atlas/`). `--vendor-cli` optionally vendors the stdlib CLI
+into `.agents/bin/atlas` for self-contained remote environments.
 
 ## On-demand guides
 

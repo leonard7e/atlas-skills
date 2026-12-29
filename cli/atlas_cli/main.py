@@ -7,7 +7,13 @@ import sys
 from pathlib import Path
 
 from atlas_cli import __version__
-from atlas_cli.commands_core import cmd_init, cmd_lint, cmd_next_id, cmd_repair_id
+from atlas_cli.commands_core import (
+    cmd_init,
+    cmd_install_skills,
+    cmd_lint,
+    cmd_next_id,
+    cmd_repair_id,
+)
 from atlas_cli.commands_read import cmd_affected, cmd_find, cmd_show, cmd_status
 from atlas_cli.commands_write import (
     cmd_accept,
@@ -50,6 +56,37 @@ def build_parser() -> argparse.ArgumentParser:
         "--language",
         default="English",
         help="Repository language recorded in AGENTS.md (default: English)",
+    )
+    p_init.add_argument(
+        "--with-skills",
+        action="store_true",
+        help="Also copy the 6 flat Atlas skills into .agents/skills/ for repo-local discovery",
+    )
+    p_init.add_argument(
+        "--vendor-cli",
+        action="store_true",
+        help="Also vendor the stdlib atlas CLI into .agents/bin/atlas (implies --with-skills)",
+    )
+
+    p_inst = sub.add_parser(
+        "install-skills",
+        help="Copy the 6 flat Atlas skills into the current repository's .agents/skills/",
+    )
+    p_inst.add_argument(
+        "--target",
+        type=Path,
+        default=None,
+        help="Target skills directory (default: <repo>/.agents/skills)",
+    )
+    p_inst.add_argument(
+        "--vendor-cli",
+        action="store_true",
+        help="Also vendor the stdlib atlas CLI into <repo>/.agents/bin/atlas",
+    )
+    p_inst.add_argument(
+        "--uninstall",
+        action="store_true",
+        help="Remove installed Atlas skills (and vendored CLI if present) without touching .agents/atlas/",
     )
 
     p_status = sub.add_parser(
@@ -233,7 +270,21 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "init":
         root = (args.root or Path.cwd()).resolve()
-        return cmd_init(root, language=args.language)
+        return cmd_init(
+            root,
+            language=args.language,
+            with_skills=args.with_skills,
+            vendor_cli=args.vendor_cli,
+        )
+
+    if args.command == "install-skills":
+        root = (args.root or Path.cwd()).resolve()
+        return cmd_install_skills(
+            root,
+            target_dir=args.target,
+            vendor_cli=args.vendor_cli,
+            uninstall=args.uninstall,
+        )
 
     try:
         root = args.root.resolve() if args.root else find_workspace_root()

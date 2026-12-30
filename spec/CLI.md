@@ -69,10 +69,10 @@ without bloating skill files.
 
 | Invocation | Result |
 | --- | --- |
-| `atlas status [--summary] [--issues] [--failing] [--stale] [--unverified] [--scope <id...>] [--match <regex>]` | Default to the compact summary: `⚠ duplicate IDs detected — run atlas lint` if any collision exists (global, checking `archive/` filenames too), active roadmap stage (one line, if present), optional `Scope:` header when `--scope` is set, active area and module IDs + titles, exact counts (requirements, coverage, checks including `code-stale`, issues, open proposals) and lossless risk IDs (`blocker` issues and `failing`/`blocked`/`binding-stale` checks). `--scope` (`A####`, `A####:R#`, `M####`, `K####`) and `--match <regex>` (case-insensitive on ID/title) apply uniformly to both the default summary and filtered list views. List views are not hard-truncated; large unfiltered lists may append a one-line filter hint. `--unverified` matches `unverified`, `observed` and `bound`. |
+| `atlas status [--summary] [--issues] [--failing] [--stale] [--unverified] [--scope <id...>] [--match <regex>]` | Default to the compact summary (`--summary` is an explicit alias for the default): `⚠ duplicate IDs detected — run atlas lint` if any collision exists (global, checking `archive/` filenames too), active roadmap stage (one line, if present), optional `Scope:` header when `--scope` is set, active area and module IDs + titles, exact counts (requirements, coverage, checks including `code-stale`, issues, open proposals) and lossless risk IDs (`blocker` issues and `failing`/`blocked`/`binding-stale` checks). `--scope` (`A####`, `A####:R#`, `M####`, `K####`) and `--match <regex>` (case-insensitive on ID/title) apply uniformly to both the default summary and filtered list views. List views are not hard-truncated; large unfiltered lists may append a one-line filter hint. `--unverified` matches `unverified`, `observed` and `bound`. |
 | `atlas find <query> [--domain <name...>] [--regex\|-E] [--all]` | Case-insensitive tokenized substring AND search across active titles and bodies, including requirements and roadmap stages. `--domain` restricts matching to one or more domains (`compass`, `architecture` or alias `arch`, `decisions`, `knowledge`, `tracker`, `roadmap`). `--regex`/`-E` interprets `<query>` as a case-insensitive regular expression. Return IDs or topics and titles, plus matching superseded decision tombstones. Above 50 matches (unless `--all` is passed), return domain counts and a narrowing hint citing `--domain`, `--regex` and `--all`. |
 | `atlas show <id\|topic...> [--summary] [--match <regex>]` | Full requested entries with **file path and line range** for Markdown edits (omitted for CLI-only `chk-<slug>`, which shows live drift/receipt status instead), plus one-line references to active neighbors, checks, `refs` decisions and `affects` Knowledge. For requirements, resolve inherited `arch` and display derived coverage. For areas, show active `R#` in full and `retired` as one-line tombstones (`--summary` omits requirement bodies; `--match <regex>` filters displayed `R#` sections on ID, title or body while preserving file/line ranges). Supports `A####`, `A####:R#`, `M####`, `K####`, `D####`, `I####`, `P####`, `S#`, `chk-<slug>` and Knowledge topics. |
-| `atlas log <chk-id> [--match <regex>] [-C <N>] [--tail <N>] [--head <N>] [--lines <A:B>]` | Read-only inspection of cached logs under `.agents/atlas/.cache/logs/` for an automated check. Without filter flags, print the safe tail (last 40 lines / 4 KiB), total line count, repository-relative `log_path`, and a one-line filter hint. If no log exists for the current `composite_digest`, fall back to the latest cached log for `<chk-id>` with `⚠ showing latest cached log (receipt is stale)` (exit `1` if no cached log exists or the regex/range is invalid). `--match <regex>` prints 1-based line-numbered matches (case-insensitive, with optional `-C <N>` context lines, combinable with `--tail`/`--head`). `--lines <A:B>` prints 1-based inclusive line ranges. |
+| `atlas log <chk-id> [--match <regex>] [-C <N>] [--max-matches <N>] [--count] [--tail <N>] [--head <N>] [--lines <A:B>]` | Read-only inspection of cached logs under `.agents/atlas/.cache/logs/` for an automated check. Without filter flags, print the safe tail (last 40 lines / 4 KiB), total line count, repository-relative `log_path`, and a one-line filter hint. If no log exists for the current `composite_digest`, fall back to the latest cached log for `<chk-id>` with `⚠ showing latest cached log (receipt is stale)` (exit `1` if no cached log exists or the regex/range is invalid). `--match <regex>` prints 1-based line-numbered matches (case-insensitive, with optional `-C <N>` context lines, combinable with `--tail`/`--head`). `--max-matches <N>` caps `--match` to the first `N` matching hits (before `-C` context expansion) with a one-line notice when more matches exist. `--count` prints only the count of matching lines (or lines in range when `--match` is omitted) without printing log content. `--lines <A:B>` prints 1-based inclusive line ranges. |
 
 ### Historical lookup
 
@@ -119,11 +119,12 @@ ignore-aware file listing only for backends needed by projects.
   large lists by directory. Exclude registered `check_files`, `global_inputs`
   and `.agents/atlas/` from `Unmapped paths:`.
 - `--summary` omits file lists and summarizes routine `code-stale` and
-  `affected unrun bound` check lists as counts while keeping `Touched modules`,
-  `⚠` markers, and every `failing`, `blocked` and `binding-stale` check
-  lossless. `--details` enumerates all affected files and checks, including
-  invalidations beyond the displayed dependency depth. `--scope` remains
-  strictly a boundary-breach check (it does not filter out-of-scope results).
+  `affected unrun bound` check lists as counts broken down by tier
+  (`work` / `release`) while keeping `Touched modules`, `⚠` markers, and every
+  `failing`, `blocked` and `binding-stale` check lossless. `--details`
+  enumerates all affected files and checks, including invalidations beyond the
+  displayed dependency depth. `--scope` remains strictly a boundary-breach
+  check (it does not filter out-of-scope results).
 
 ### Attention markers
 
@@ -138,7 +139,8 @@ Use `⚠` for the duplicate header and these risks only.
 - Tracked Atlas files changed. Show them in a separate short block (not
   duplicated as `--scope` violations). Cache writes never trigger this warning.
 - The caller supplied `--scope` and non-Atlas edits exceed it (listing offending
-  paths or directory summaries). Scope expansion:
+  paths or directory summaries; changed `global_inputs` such as `pyproject.toml`
+  count as non-Atlas edits and surface here as out-of-scope). Scope expansion:
   - `M####`: files owned by `M####` plus `check_files` of checks enforcing `M####` or covering requirements whose effective `arch` includes `M####` (excluding transitive dependencies and Atlas state).
   - `K####`: files referenced by `K####` `pointers` plus files owned by modules linked via requirements or checks referencing `K####`.
   - `A####`: union of scopes for all active `R#` in `A####`.

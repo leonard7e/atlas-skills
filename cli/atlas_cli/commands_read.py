@@ -1014,18 +1014,27 @@ def cmd_affected(
         print(f"⚠ Blocked checks ({len(blocked)}): " + ", ".join(ev.check.id for ev in blocked))
     if code_stale:
         if summary:
-            print(f"⚠ Code-stale checks: {len(code_stale)} (omit --summary or use --details for IDs)")
+            print(f"⚠ Code-stale checks: {len(code_stale)} ({_tier_breakdown(code_stale)}; omit --summary or use --details for IDs)")
         else:
             print(f"⚠ Code-stale checks ({len(code_stale)}): " + ", ".join(ev.check.id for ev in code_stale))
     if manual_stale:
         print(f"⚠ Expired manual sign-offs ({len(manual_stale)}): " + ", ".join(ev.check.id for ev in manual_stale))
     if bound_affected:
         if summary:
-            print(f"⚠ Affected unrun bound checks: {len(bound_affected)} (omit --summary or use --details for IDs)")
+            print(f"⚠ Affected unrun bound checks: {len(bound_affected)} ({_tier_breakdown(bound_affected)}; omit --summary or use --details for IDs)")
         else:
             print(f"⚠ Affected unrun bound checks ({len(bound_affected)}): " + ", ".join(ev.check.id for ev in bound_affected))
 
     return 0
+
+
+def _tier_breakdown(evs: list[CheckEval]) -> str:
+    counts = Counter(ev.check.tier for ev in evs)
+    parts = [f"{t}={counts[t]}" for t in ("work", "release") if counts[t]]
+    for t in sorted(counts):
+        if t not in ("work", "release"):
+            parts.append(f"{t}={counts[t]}")
+    return ", ".join(parts) if parts else "none"
 
 
 def _parse_lines_range(spec: str) -> tuple[tuple[int, int] | None, str | None]:
@@ -1044,6 +1053,8 @@ def cmd_log(
     *,
     match_pattern: str | None = None,
     context: int = 0,
+    max_matches: int | None = None,
+    count_only: bool = False,
     tail: int | None = None,
     head: int | None = None,
     lines_range: str | None = None,
@@ -1054,6 +1065,9 @@ def cmd_log(
         return 1
     if context < 0:
         print("Error: -C/--context must be >= 0.", file=sys.stderr)
+        return 1
+    if max_matches is not None and max_matches <= 0:
+        print("Error: --max-matches must be > 0.", file=sys.stderr)
         return 1
     if tail is not None and tail <= 0:
         print("Error: --tail must be > 0.", file=sys.stderr)
@@ -1109,14 +1123,21 @@ def cmd_log(
     if is_stale_fallback:
         print("⚠ showing latest cached log (receipt is stale)")
 
-    no_filters = match_re is None and tail is None and head is None and parsed_range is None
+    no_filters = (
+        match_re is None
+        and tail is None
+        and head is None
+        and parsed_range is None
+        and not count_only
+        and max_matches is None
+    )
     if no_filters:
         tail_text, total_lines = bounded_tail_from_file(log_path)
         print(f"Log: {ws.relpath(log_path)} ({total_lines} lines)")
         if tail_text:
             print(tail_text)
         print(
-            f"Hint: filter with 'atlas log {check_id} --match <regex> [-C N]' "
+            f"Hint: filter with 'atlas log {check_id} --match <regex> [-C N] [--max-matches N|--count]' "
             "or '--tail N' / '--head N' / '--lines A:B'."
         )
         return 0
@@ -1135,12 +1156,23 @@ def cmd_log(
     else:
         indexed = [(i + 1, line) for i, line in enumerate(all_lines)]
 
-    # 2. Apply --match (with optional -C context lines)
+    # 2. Apply --match (with optional --count / --max-matches / -C context lines)
+    truncated_hits_note: str | None = None
     if match_re is not None:
         hit_positions = [idx for idx, (_, line) in enumerate(indexed) if match_re.search(line)]
+        if count_only:
+            print(f"Matches for '{match_pattern}': {len(hit_positions)} matching line(s)")
+            return 0
         if not hit_positions:
             print(f"No lines matched '{match_pattern}'.")
             return 0
+        total_hits = len(hit_positions)
+        if max_matches is not None and total_hits > max_matches:
+            hit_positions = hit_positions[:max_matches]
+            truncated_hits_note = (
+                f"... (showing first {max_matches} of {total_hits} matching line(s); "
+                "narrow --match or increase --max-matches)"
+            )
         kept_positions: set[int] = set()
         for pos in hit_positions:
             lo = max(0, pos - context)
@@ -1149,6 +1181,9 @@ def cmd_log(
                 kept_positions.add(p)
         selected = [indexed[p] for p in sorted(kept_positions)]
     else:
+        if count_only:
+            print(f"Selected lines: {len(indexed)}")
+            return 0
         selected = indexed
 
     # 3. Apply --head / --tail
@@ -1167,5 +1202,8 @@ def cmd_log(
         else:
             print(line)
         prev_ln = ln_no
+
+    if truncated_hits_note:
+        print(truncated_hits_note)
 
     return 0

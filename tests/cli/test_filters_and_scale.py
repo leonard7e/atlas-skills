@@ -307,6 +307,9 @@ class TestFiltersAndScale(unittest.TestCase):
             build_large_workspace(root)
             chk_data = json.loads((root / ".agents/atlas/checks.json").read_text())
             all_cids = [c["id"] for c in chk_data["checks"]]
+            # Move 2 checks to release tier so summary verifies mixed tier breakdown
+            run_atlas(root, "check", "set", all_cids[0], "--tier", "release")
+            run_atlas(root, "check", "set", all_cids[1], "--tier", "release")
             run_atlas(root, "accept", *all_cids)
             init_git(root)
 
@@ -317,7 +320,10 @@ class TestFiltersAndScale(unittest.TestCase):
             det = run_atlas(root, "affected", "--paths", "changed", "--details")
             self.assertEqual(summ.returncode, 0, summ.stderr)
             self.assertEqual(det.returncode, 0, det.stderr)
-            self.assertIn("⚠ Affected unrun bound checks: 60 (omit --summary or use --details for IDs)", summ.stdout)
+            self.assertIn(
+                "⚠ Affected unrun bound checks: 60 (work=58, release=2; omit --summary or use --details for IDs)",
+                summ.stdout,
+            )
             self.assertNotIn("chk-dsp-26", summ.stdout)
             self.assertIn("chk-dsp-26", det.stdout)
 
@@ -457,6 +463,23 @@ class TestFiltersAndScale(unittest.TestCase):
             self.assertIn("51: noise line 51", m.stdout)
             self.assertIn("\n--\n", m.stdout)
             self.assertIn("120: WARN: needle beta at 120", m.stdout)
+
+            # --count prints only matching line count without log lines
+            cnt = run_atlas(repo, "log", "chk-dsp-osc", "--match", "needle", "--count")
+            self.assertEqual(cnt.returncode, 0, cnt.stderr)
+            self.assertIn("Matches for 'needle': 2 matching line(s)", cnt.stdout)
+            self.assertNotIn("needle alpha", cnt.stdout)
+
+            # --max-matches caps matching hits before -C context expansion
+            mm = run_atlas(repo, "log", "chk-dsp-osc", "--match", "needle", "--max-matches", "1", "-C", "1")
+            self.assertEqual(mm.returncode, 0, mm.stderr)
+            self.assertIn("50: ERROR: needle alpha at 50", mm.stdout)
+            self.assertIn("51: noise line 51", mm.stdout)
+            self.assertNotIn("needle beta", mm.stdout)
+            self.assertIn("showing first 1 of 2 matching line(s)", mm.stdout)
+
+            # Invalid --max-matches exits 1
+            self.assertEqual(run_atlas(repo, "log", "chk-dsp-osc", "--max-matches", "0").returncode, 1)
 
             # --head, --tail, --lines A:B
             h = run_atlas(repo, "log", "chk-dsp-osc", "--head", "3")

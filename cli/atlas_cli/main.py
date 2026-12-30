@@ -130,6 +130,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_log.add_argument("check_id", metavar="<chk-id>", help="Automated check ID")
     p_log.add_argument("--match", default=None, help="Case-insensitive regex filter (prints 1-based line numbers)")
     p_log.add_argument("-C", "--context", type=int, default=0, help="Context lines around each --match hit (default: 0)")
+    p_log.add_argument("--max-matches", type=int, default=None, help="Limit --match to the first N matching lines (before -C context)")
+    p_log.add_argument("--count", action="store_true", help="Print only the count of matching/selected lines")
     p_log.add_argument("--tail", type=int, default=None, help="Show last N matching/selected lines")
     p_log.add_argument("--head", type=int, default=None, help="Show first N matching/selected lines")
     p_log.add_argument("--lines", dest="lines_range", default=None, help="1-based inclusive line range START:END")
@@ -342,6 +344,8 @@ def main(argv: list[str] | None = None) -> int:
             args.check_id,
             match_pattern=args.match,
             context=args.context,
+            max_matches=args.max_matches,
+            count_only=args.count,
             tail=args.tail,
             head=args.head,
             lines_range=args.lines_range,

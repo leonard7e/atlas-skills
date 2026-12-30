@@ -786,9 +786,15 @@ def _collect_lint_issues(ws: Workspace) -> tuple[list[str], list[str], set[str]]
     for dec in ws.decisions.values():
         if dec.status == "accepted":
             referenced_mods.update(dec.refs)
-    for mod in active_mods:
-        if mod.id not in referenced_mods:
-            warn(f"Info: orphan module {mod.id} ({mod.title}) — no requirement, enforces, forbids, or decision refs")
+    orphan_mods = [
+        mod for mod in sorted(active_mods, key=lambda x: x.id) if mod.id not in referenced_mods
+    ]
+    if len(orphan_mods) == 1:
+        mod = orphan_mods[0]
+        warn(f"Info: orphan module {mod.id} ({mod.title}) — no requirement, enforces, forbids, or decision refs")
+    elif len(orphan_mods) > 1:
+        ids = ", ".join(m.id for m in orphan_mods)
+        warn(f"Info: {len(orphan_mods)} orphan modules ({ids}) — no requirement, enforces, forbids, or decision refs")
 
     if orphan_drafts:
         warn(f"Info: {orphan_drafts} draft requirement(s) pending review")

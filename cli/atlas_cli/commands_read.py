@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import sys
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from pathlib import Path
 
 from atlas_cli.digests import (
@@ -22,6 +23,114 @@ from atlas_cli.model import (
     path_matches_prefix,
     resolve_module_owner,
 )
+
+MAX_TAIL_LINES = 40
+MAX_TAIL_BYTES = 4096
+VALID_FIND_DOMAINS = ("compass", "architecture", "decisions", "knowledge", "tracker", "roadmap")
+DOMAIN_ALIASES = {"arch": "architecture"}
+STATUS_LIST_HINT_THRESHOLD = 25
+
+
+def compile_regex(pattern: str | None, flag_name: str = "--match") -> tuple[re.Pattern[str] | None, str | None]:
+    """Compile a case-insensitive regex pattern, returning (compiled, error_message)."""
+    if pattern is None:
+        return None, None
+    try:
+        return re.compile(pattern, re.IGNORECASE), None
+    except re.error as exc:
+        return None, f"invalid {flag_name} regex '{pattern}': {exc}"
+
+
+def resolve_entity_scope(ws: Workspace, scope_ids: list[str]) -> tuple[dict[str, set[str]], list[str]]:
+    """Expand scope IDs (A####, A####:R#, M####, K####) into matching entity ID sets."""
+    all_reqs = ws.all_requirements()
+    areas: set[str] = set()
+    reqs: set[str] = set()
+    modules: set[str] = set()
+    contracts: set[str] = set()
+    errors: list[str] = []
+
+    def include_req(rid: str) -> None:
+        req = all_reqs[rid]
+        reqs.add(req.full_id)
+        areas.add(req.area_id)
+        for ref in ws.effective_arch(req):
+            if ref in ws.modules:
+                modules.add(ref)
+            elif ref in ws.contracts:
+                contracts.add(ref)
+
+    for raw_sid in scope_ids:
+        sid = raw_sid.strip()
+        if sid in ws.areas:
+            areas.add(sid)
+            for req in ws.areas[sid].requirements:
+                if req.status != "retired":
+                    include_req(req.full_id)
+        elif sid in all_reqs:
+            include_req(sid)
+        elif sid in ws.modules:
+            modules.add(sid)
+            for req in all_reqs.values():
+                if req.status != "retired" and sid in ws.effective_arch(req):
+                    include_req(req.full_id)
+        elif sid in ws.contracts:
+            contracts.add(sid)
+            for req in all_reqs.values():
+                if req.status != "retired" and sid in ws.effective_arch(req):
+                    include_req(req.full_id)
+        else:
+            errors.append(f"unknown scope ID '{sid}'")
+
+    checks: set[str] = set()
+    for cid, chk in ws.checks.items():
+        if (set(chk.reqs) & reqs) or (set(chk.enforces) & modules):
+            checks.add(cid)
+
+    entity_refs = areas | reqs | modules | contracts | checks
+    issues = {
+        iid
+        for iid, iss in ws.issues.items()
+        if (set(iss.affects) | set(iss.refs)) & entity_refs
+    }
+    proposals = {
+        pid
+        for pid, prop in ws.proposals.items()
+        if (set(prop.affects) | set(prop.refs)) & entity_refs
+    }
+
+    return {
+        "areas": areas,
+        "reqs": reqs,
+        "modules": modules,
+        "contracts": contracts,
+        "checks": checks,
+        "issues": issues,
+        "proposals": proposals,
+    }, errors
+
+
+def bounded_tail_from_file(
+    path: Path, max_lines: int = MAX_TAIL_LINES, max_bytes: int = MAX_TAIL_BYTES
+) -> tuple[str, int]:
+    """Stream a log file to return its last <=max_lines / <=max_bytes and total line count."""
+    total_lines = 0
+    buf: deque[str] = deque(maxlen=max_lines)
+    with path.open("rb") as fh:
+        for raw_line in fh:
+            total_lines += 1
+            text_line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+            if max_bytes > 0:
+                encoded_line = text_line.encode("utf-8")
+                if len(encoded_line) > max_bytes:
+                    text_line = encoded_line[-max_bytes:].decode("utf-8", errors="ignore")
+            buf.append(text_line)
+
+    tail_text = "\n".join(buf)
+    encoded = tail_text.encode("utf-8")
+    if len(encoded) > max_bytes:
+        tail_text = encoded[-max_bytes:].decode("utf-8", errors="ignore")
+    return tail_text, total_lines
 
 
 def _evaluate_all_checks(ws: Workspace) -> tuple[DigestEngine, dict[str, CheckEval]]:
@@ -50,38 +159,92 @@ def cmd_status(
     show_failing: bool = False,
     show_stale: bool = False,
     show_unverified: bool = False,
+    scope_ids: list[str] | None = None,
+    match_pattern: str | None = None,
 ) -> int:
+    match_re, rx_err = compile_regex(match_pattern, "--match")
+    if rx_err:
+        print(f"Error: {rx_err}", file=sys.stderr)
+        return 1
+
     ws = load_workspace(root, load_archive_bodies=False)
-    _, evals = _evaluate_all_checks(ws)
+    scoped: dict[str, set[str]] | None = None
+    if scope_ids:
+        scoped, scope_errs = resolve_entity_scope(ws, scope_ids)
+        if scope_errs:
+            print("Error: " + "; ".join(scope_errs), file=sys.stderr)
+            return 1
+
+    _, all_evals = _evaluate_all_checks(ws)
     all_reqs = ws.all_requirements()
-    active_reqs = {rid: r for rid, r in all_reqs.items() if r.status == "active"}
-    cov_map = {rid: derive_requirement_coverage(rid, evals) for rid in sorted(active_reqs)}
+    active_reqs_all = {rid: r for rid, r in all_reqs.items() if r.status == "active"}
+    # Always derive requirement coverage from ALL checks so --match cannot distort coverage.
+    full_cov_map = {rid: derive_requirement_coverage(rid, all_evals) for rid in sorted(active_reqs_all)}
+
+    def id_title_matches(eid: str, title: str = "") -> bool:
+        if match_re is None:
+            return True
+        return bool(match_re.search(f"{eid} {title}"))
+
+    active_reqs = {
+        rid: r
+        for rid, r in active_reqs_all.items()
+        if (scoped is None or rid in scoped["reqs"]) and id_title_matches(rid, r.title)
+    }
+    cov_map = {rid: full_cov_map[rid] for rid in sorted(active_reqs)}
+    shown_evals = {
+        cid: ev
+        for cid, ev in sorted(all_evals.items())
+        if (scoped is None or cid in scoped["checks"]) and id_title_matches(cid, "")
+    }
+    shown_issues = {
+        iid: iss
+        for iid, iss in sorted(ws.issues.items())
+        if (scoped is None or iid in scoped["issues"]) and id_title_matches(iid, iss.title)
+    }
+    shown_proposals = {
+        pid: prop
+        for pid, prop in sorted(ws.proposals.items())
+        if (scoped is None or pid in scoped["proposals"]) and id_title_matches(pid, prop.title)
+    }
 
     _print_duplicate_banner(ws)
 
     # Active roadmap stage (1 line)
     active_stages = [s for s in ws.roadmap_stages if s.status == "active"]
-    if active_stages:
+    if active_stages and scoped is None and match_re is None:
         stage_str = ", ".join(f"{s.id}: {s.title}" for s in active_stages)
         print(f"Roadmap (active): {stage_str}")
 
+    if scope_ids:
+        print("Scope: " + ", ".join(scope_ids))
+    if match_pattern is not None:
+        print(f"Filter: --match {match_pattern}")
+
+    is_filtered = bool(scope_ids or match_pattern is not None)
+
+    def maybe_list_hint(count: int) -> None:
+        if not is_filtered and count > STATUS_LIST_HINT_THRESHOLD:
+            print("Hint: narrow results with --scope <ID...> or --match <regex>.")
+
     # Filtered views
     if show_issues:
-        blockers = [i for i in ws.issues.values() if i.priority == "blocker"]
-        others = [i for i in ws.issues.values() if i.priority != "blocker"]
-        print(f"Issues ({len(ws.issues)} active; {len(blockers)} blocker):")
+        blockers = [i for i in shown_issues.values() if i.priority == "blocker"]
+        others = [i for i in shown_issues.values() if i.priority != "blocker"]
+        print(f"Issues ({len(shown_issues)} active; {len(blockers)} blocker):")
         for iss in sorted(blockers, key=lambda x: x.id) + sorted(others, key=lambda x: x.id):
             print(f"  - {iss.id} [{iss.priority}/{iss.status}]: {iss.title}")
-        if ws.proposals:
-            print(f"Proposals ({len(ws.proposals)} open):")
-            for prop in sorted(ws.proposals.values(), key=lambda x: x.id):
+        if shown_proposals:
+            print(f"Proposals ({len(shown_proposals)} open):")
+            for prop in sorted(shown_proposals.values(), key=lambda x: x.id):
                 print(f"  - {prop.id} [{prop.status}]: {prop.title}")
+        maybe_list_hint(len(shown_issues) + len(shown_proposals))
         return 0
 
     if show_failing:
         failing_reqs = [rid for rid, c in cov_map.items() if c == "failing"]
         failing_chks = [
-            ev for ev in evals.values()
+            ev for ev in shown_evals.values()
             if (ev.check.mode == "automated" and ev.receipt and ev.receipt.get("status") == "fail")
             or ev.manual_state == "manual-fail"
         ]
@@ -91,12 +254,13 @@ def cmd_status(
         print(f"Failing checks ({len(failing_chks)}):")
         for ev in failing_chks:
             print(f"  - {ev.check.id} [{ev.state}]")
+        maybe_list_hint(len(failing_reqs) + len(failing_chks))
         return 0
 
     if show_stale:
         stale_reqs = [rid for rid, c in cov_map.items() if c == "stale"]
         stale_chks = [
-            ev for ev in evals.values()
+            ev for ev in shown_evals.values()
             if ev.binding_stale or ev.code_stale or ev.manual_state == "manual-stale"
         ]
         print(f"Stale requirements ({len(stale_reqs)}):")
@@ -105,6 +269,7 @@ def cmd_status(
         print(f"Stale checks ({len(stale_chks)}):")
         for ev in stale_chks:
             print(f"  - {ev.check.id} [{ev.state}]")
+        maybe_list_hint(len(stale_reqs) + len(stale_chks))
         return 0
 
     if show_unverified:
@@ -114,11 +279,22 @@ def cmd_status(
         print(f"Unverified/pending requirements ({len(unv_reqs)}):")
         for rid in unv_reqs:
             print(f"  - {rid} [{cov_map[rid]}]: {active_reqs[rid].title}")
+        maybe_list_hint(len(unv_reqs))
         return 0
 
     # Default compact summary
-    active_areas = [a for a in sorted(ws.areas.values(), key=lambda x: x.id) if a.status == "active"]
-    active_mods = [m for m in sorted(ws.modules.values(), key=lambda x: x.id) if m.status != "superseded"]
+    active_areas = [
+        a for a in sorted(ws.areas.values(), key=lambda x: x.id)
+        if a.status == "active"
+        and (scoped is None or a.id in scoped["areas"])
+        and id_title_matches(a.id, a.title)
+    ]
+    active_mods = [
+        m for m in sorted(ws.modules.values(), key=lambda x: x.id)
+        if m.status != "superseded"
+        and (scoped is None or m.id in scoped["modules"])
+        and id_title_matches(m.id, m.title)
+    ]
 
     if active_areas:
         print("Areas: " + ", ".join(f"{a.id} ({a.title})" for a in active_areas))
@@ -126,8 +302,18 @@ def cmd_status(
         print("Modules: " + ", ".join(f"{m.id} ({m.title})" for m in active_mods))
 
     # Exact counts
-    draft_count = sum(1 for r in all_reqs.values() if r.status == "draft")
-    retired_count = sum(1 for r in all_reqs.values() if r.status == "retired")
+    draft_count = sum(
+        1 for r in all_reqs.values()
+        if r.status == "draft"
+        and (scoped is None or r.full_id in scoped["reqs"])
+        and id_title_matches(r.full_id, r.title)
+    )
+    retired_count = sum(
+        1 for r in all_reqs.values()
+        if r.status == "retired"
+        and (scoped is None or r.area_id in scoped["areas"])
+        and id_title_matches(r.full_id, r.title)
+    )
     cov_counts = Counter(cov_map.values())
     cov_parts = [f"{k}={cov_counts[k]}" for k in ("verified", "work-ok", "bound", "stale", "failing", "observed", "unverified") if cov_counts[k]]
     print(
@@ -138,7 +324,7 @@ def cmd_status(
     )
 
     chk_counts: Counter[str] = Counter()
-    for ev in evals.values():
+    for ev in shown_evals.values():
         if ev.binding_stale:
             chk_counts["binding-stale"] += 1
         elif ev.code_stale:
@@ -147,19 +333,19 @@ def cmd_status(
             chk_counts[ev.receipt.get("status", "bound")] += 1
         else:
             chk_counts[ev.state] += 1
-    if evals:
+    if shown_evals:
         chk_summary = ", ".join(f"{k}={v}" for k, v in sorted(chk_counts.items()))
-        print(f"Checks ({len(evals)}): {chk_summary}")
+        print(f"Checks ({len(shown_evals)}): {chk_summary}")
 
-    open_issues = len(ws.issues)
-    blockers = [i for i in sorted(ws.issues.values(), key=lambda x: x.id) if i.priority == "blocker"]
-    open_props = [p for p in sorted(ws.proposals.values(), key=lambda x: x.id) if p.status == "open"]
+    open_issues = len(shown_issues)
+    blockers = [i for i in sorted(shown_issues.values(), key=lambda x: x.id) if i.priority == "blocker"]
+    open_props = [p for p in sorted(shown_proposals.values(), key=lambda x: x.id) if p.status == "open"]
     if open_issues or open_props:
         print(f"Tracker: {open_issues} active issue(s) ({len(blockers)} blocker), {len(open_props)} open proposal(s)")
 
     # Lossless risk IDs
     risk_checks = [
-        ev for ev in evals.values()
+        ev for ev in shown_evals.values()
         if ev.binding_stale
         or (ev.check.mode == "automated" and ev.receipt and ev.receipt.get("status") in ("fail", "blocked"))
         or ev.manual_state == "manual-fail"
@@ -172,74 +358,120 @@ def cmd_status(
     return 0
 
 
-def cmd_find(root: Path, query: str) -> int:
+def cmd_find(
+    root: Path,
+    query: str,
+    *,
+    domains: list[str] | None = None,
+    use_regex: bool = False,
+    show_all: bool = False,
+) -> int:
+    selected_domains: set[str] | None = None
+    if domains:
+        selected_domains = set()
+        for raw_d in domains:
+            d = DOMAIN_ALIASES.get(raw_d.strip().lower(), raw_d.strip().lower())
+            if d not in VALID_FIND_DOMAINS:
+                valid = ", ".join(VALID_FIND_DOMAINS)
+                print(
+                    f"Error: unknown domain '{raw_d}'. Choose from: {valid} (alias: arch).",
+                    file=sys.stderr,
+                )
+                return 1
+            selected_domains.add(d)
+
+    match_re: re.Pattern[str] | None = None
+    tokens: list[str] = []
+    if use_regex:
+        if not query.strip():
+            print("Error: query must not be empty.", file=sys.stderr)
+            return 1
+        match_re, rx_err = compile_regex(query, "--regex")
+        if rx_err:
+            print(f"Error: {rx_err}", file=sys.stderr)
+            return 1
+    else:
+        tokens = [t.lower() for t in query.split() if t.strip()]
+        if not tokens:
+            print("Error: query must not be empty.", file=sys.stderr)
+            return 1
+
     ws = load_workspace(root, load_archive_bodies=False)
     _print_duplicate_banner(ws)
 
-    tokens = [t.lower() for t in query.split() if t.strip()]
-    if not tokens:
-        print("Error: query must not be empty.", file=sys.stderr)
-        return 1
+    def want(domain: str) -> bool:
+        return selected_domains is None or domain in selected_domains
 
     def matches(*fields: str) -> bool:
+        if match_re is not None:
+            return bool(match_re.search("\n".join(fields)))
         hay = "\n".join(fields).lower()
         return all(tok in hay for tok in tokens)
 
     sup_map = ws.superseded_by_map()
     hits: dict[str, list[str]] = defaultdict(list)
 
-    for area in sorted(ws.areas.values(), key=lambda x: x.id):
-        if area.status == "retired":
-            continue
-        if matches(area.id, area.title):
-            hits["compass"].append(f"{area.id} ({area.title})")
-        for req in area.requirements:
-            if req.status == "retired":
+    if want("compass"):
+        for area in sorted(ws.areas.values(), key=lambda x: x.id):
+            if area.status == "retired":
                 continue
-            if matches(req.full_id, req.title, req.body):
-                hits["compass"].append(f"{req.full_id} ({req.title})")
+            if matches(area.id, area.title):
+                hits["compass"].append(f"{area.id} ({area.title})")
+            for req in area.requirements:
+                if req.status == "retired":
+                    continue
+                if matches(req.full_id, req.title, req.body):
+                    hits["compass"].append(f"{req.full_id} ({req.title})")
 
-    for mod in sorted(ws.modules.values(), key=lambda x: x.id):
-        if mod.status == "superseded":
-            continue
-        if matches(mod.id, mod.title, " ".join(mod.paths), mod.body):
-            hits["architecture"].append(f"{mod.id} ({mod.title})")
+    if want("architecture"):
+        for mod in sorted(ws.modules.values(), key=lambda x: x.id):
+            if mod.status == "superseded":
+                continue
+            if matches(mod.id, mod.title, " ".join(mod.paths), mod.body):
+                hits["architecture"].append(f"{mod.id} ({mod.title})")
 
-    for con in sorted(ws.contracts.values(), key=lambda x: x.id):
-        if con.status == "superseded":
-            continue
-        if matches(con.id, con.title, " ".join(con.pointers), con.body):
-            hits["architecture"].append(f"{con.id} ({con.title})")
+        for con in sorted(ws.contracts.values(), key=lambda x: x.id):
+            if con.status == "superseded":
+                continue
+            if matches(con.id, con.title, " ".join(con.pointers), con.body):
+                hits["architecture"].append(f"{con.id} ({con.title})")
 
-    for dec in sorted(ws.decisions.values(), key=lambda x: x.id):
-        if matches(dec.id, dec.title, dec.body):
-            hits["decisions"].append(_decision_summary(ws, dec.id, sup_map))
+    if want("decisions"):
+        for dec in sorted(ws.decisions.values(), key=lambda x: x.id):
+            if matches(dec.id, dec.title, dec.body):
+                hits["decisions"].append(_decision_summary(ws, dec.id, sup_map))
 
-    for know in sorted(ws.knowledge.values(), key=lambda x: x.topic):
-        if matches(know.topic, know.title, know.body, know.source or "", know.reproduce or ""):
-            hits["knowledge"].append(f"{know.topic} ({know.title}) [{know.kind}]")
+    if want("knowledge"):
+        for know in sorted(ws.knowledge.values(), key=lambda x: x.topic):
+            if matches(know.topic, know.title, know.body, know.source or "", know.reproduce or ""):
+                hits["knowledge"].append(f"{know.topic} ({know.title}) [{know.kind}]")
 
-    for iss in sorted(ws.issues.values(), key=lambda x: x.id):
-        if matches(iss.id, iss.title, iss.body):
-            hits["tracker"].append(f"{iss.id} [{iss.priority}/{iss.status}]: {iss.title}")
+    if want("tracker"):
+        for iss in sorted(ws.issues.values(), key=lambda x: x.id):
+            if matches(iss.id, iss.title, iss.body):
+                hits["tracker"].append(f"{iss.id} [{iss.priority}/{iss.status}]: {iss.title}")
 
-    for prop in sorted(ws.proposals.values(), key=lambda x: x.id):
-        if matches(prop.id, prop.title, prop.body):
-            hits["tracker"].append(f"{prop.id} [{prop.status}]: {prop.title}")
+        for prop in sorted(ws.proposals.values(), key=lambda x: x.id):
+            if matches(prop.id, prop.title, prop.body):
+                hits["tracker"].append(f"{prop.id} [{prop.status}]: {prop.title}")
 
-    for st in ws.roadmap_stages:
-        if matches(st.id, st.title, st.body):
-            hits["roadmap"].append(f"{st.id} [{st.status}]: {st.title}")
+    if want("roadmap"):
+        for st in ws.roadmap_stages:
+            if matches(st.id, st.title, st.body):
+                hits["roadmap"].append(f"{st.id} [{st.status}]: {st.title}")
 
     total = sum(len(v) for v in hits.values())
     if total == 0:
         print(f"No matches for '{query}'.")
         return 0
 
-    if total > 50:
+    if total > 50 and not show_all:
         counts = ", ".join(f"{k}={len(v)}" for k, v in sorted(hits.items()))
         print(f"Matches for '{query}': {total} total ({counts}).")
-        print("Narrow your query with more specific terms or inspect via 'atlas status'.")
+        print(
+            "Narrow your query with --domain <name...>, --regex, more specific terms, "
+            "or pass --all to list everything."
+        )
         return 0
 
     for domain, items in hits.items():
@@ -272,7 +504,17 @@ def _related_decisions_and_knowledge(
     return dec_lines, know_lines
 
 
-def cmd_show(root: Path, targets: list[str], summary: bool = False) -> int:
+def cmd_show(
+    root: Path,
+    targets: list[str],
+    summary: bool = False,
+    match_pattern: str | None = None,
+) -> int:
+    match_re, rx_err = compile_regex(match_pattern, "--match")
+    if rx_err:
+        print(f"Error: {rx_err}", file=sys.stderr)
+        return 1
+
     ws = load_workspace(root, load_archive_bodies=True)
     _, evals = _evaluate_all_checks(ws)
     all_reqs = ws.all_requirements()
@@ -337,7 +579,17 @@ def cmd_show(root: Path, targets: list[str], summary: bool = False) -> int:
             print(f"File: {ws.relpath(area.path)}:{area.start_line}-{area.end_line}")
             if area.arch:
                 print(f"Default arch: {', '.join(area.arch)}")
-            for req in area.requirements:
+            reqs_to_show = area.requirements
+            if match_re is not None:
+                reqs_to_show = [
+                    r
+                    for r in area.requirements
+                    if match_re.search(f"{r.full_id}\n{r.title}\n{r.body}")
+                ]
+                print(
+                    f"Filter: --match {match_pattern} ({len(reqs_to_show)}/{len(area.requirements)} requirement(s))"
+                )
+            for req in reqs_to_show:
                 cov = derive_requirement_coverage(req.full_id, evals)
                 if req.status == "retired":
                     print(f"  - {req.full_id} [retired]: {req.title}")
@@ -761,10 +1013,159 @@ def cmd_affected(
     if blocked:
         print(f"⚠ Blocked checks ({len(blocked)}): " + ", ".join(ev.check.id for ev in blocked))
     if code_stale:
-        print(f"⚠ Code-stale checks ({len(code_stale)}): " + ", ".join(ev.check.id for ev in code_stale))
+        if summary:
+            print(f"⚠ Code-stale checks: {len(code_stale)} (omit --summary or use --details for IDs)")
+        else:
+            print(f"⚠ Code-stale checks ({len(code_stale)}): " + ", ".join(ev.check.id for ev in code_stale))
     if manual_stale:
         print(f"⚠ Expired manual sign-offs ({len(manual_stale)}): " + ", ".join(ev.check.id for ev in manual_stale))
     if bound_affected:
-        print(f"⚠ Affected unrun bound checks ({len(bound_affected)}): " + ", ".join(ev.check.id for ev in bound_affected))
+        if summary:
+            print(f"⚠ Affected unrun bound checks: {len(bound_affected)} (omit --summary or use --details for IDs)")
+        else:
+            print(f"⚠ Affected unrun bound checks ({len(bound_affected)}): " + ", ".join(ev.check.id for ev in bound_affected))
+
+    return 0
+
+
+def _parse_lines_range(spec: str) -> tuple[tuple[int, int] | None, str | None]:
+    parts = spec.strip().split(":")
+    if len(parts) != 2 or not parts[0].strip().isdigit() or not parts[1].strip().isdigit():
+        return None, f"invalid --lines range '{spec}' (expected START:END, e.g. 10:40)"
+    start, end = int(parts[0].strip()), int(parts[1].strip())
+    if start < 1 or end < start:
+        return None, f"invalid --lines range '{spec}' (require 1 <= START <= END)"
+    return (start, end), None
+
+
+def cmd_log(
+    root: Path,
+    check_id: str,
+    *,
+    match_pattern: str | None = None,
+    context: int = 0,
+    tail: int | None = None,
+    head: int | None = None,
+    lines_range: str | None = None,
+) -> int:
+    match_re, rx_err = compile_regex(match_pattern, "--match")
+    if rx_err:
+        print(f"Error: {rx_err}", file=sys.stderr)
+        return 1
+    if context < 0:
+        print("Error: -C/--context must be >= 0.", file=sys.stderr)
+        return 1
+    if tail is not None and tail <= 0:
+        print("Error: --tail must be > 0.", file=sys.stderr)
+        return 1
+    if head is not None and head <= 0:
+        print("Error: --head must be > 0.", file=sys.stderr)
+        return 1
+    parsed_range: tuple[int, int] | None = None
+    if lines_range is not None:
+        parsed_range, rng_err = _parse_lines_range(lines_range)
+        if rng_err:
+            print(f"Error: {rng_err}", file=sys.stderr)
+            return 1
+
+    ws = load_workspace(root, load_archive_bodies=False)
+    chk = ws.checks.get(check_id)
+    if chk is None:
+        print(f"Error: unknown check ID '{check_id}'.", file=sys.stderr)
+        return 1
+    if chk.mode != "automated":
+        print(f"Error: check '{check_id}' is manual and has no cached execution log.", file=sys.stderr)
+        return 1
+
+    engine = DigestEngine(ws)
+    ev = evaluate_check(engine, chk)
+    logs_dir = ws.atlas_dir / ".cache" / "logs"
+
+    log_path: Path | None = None
+    is_stale_fallback = False
+    if ev.composite_digest is not None:
+        digest_hex = ev.composite_digest.removeprefix("sha256:")
+        cand = logs_dir / f"{check_id}-{digest_hex}.log"
+        if cand.is_file():
+            log_path = cand
+
+    if log_path is None and logs_dir.is_dir():
+        cached = sorted(
+            logs_dir.glob(f"{check_id}-*.log"),
+            key=lambda p: (p.stat().st_mtime_ns, p.name),
+            reverse=True,
+        )
+        if cached:
+            log_path = cached[0]
+            is_stale_fallback = True
+
+    if log_path is None:
+        print(
+            f"Error: no cached log found for '{check_id}'. Run 'atlas run-checks --check {check_id}' first.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if is_stale_fallback:
+        print("⚠ showing latest cached log (receipt is stale)")
+
+    no_filters = match_re is None and tail is None and head is None and parsed_range is None
+    if no_filters:
+        tail_text, total_lines = bounded_tail_from_file(log_path)
+        print(f"Log: {ws.relpath(log_path)} ({total_lines} lines)")
+        if tail_text:
+            print(tail_text)
+        print(
+            f"Hint: filter with 'atlas log {check_id} --match <regex> [-C N]' "
+            "or '--tail N' / '--head N' / '--lines A:B'."
+        )
+        return 0
+
+    all_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    total_lines = len(all_lines)
+    print(f"Log: {ws.relpath(log_path)} ({total_lines} lines)")
+
+    # 1. Start with optional 1-based inclusive --lines window
+    if parsed_range is not None:
+        start_ln, end_ln = parsed_range
+        indexed = [
+            (ln_no, all_lines[ln_no - 1])
+            for ln_no in range(max(1, start_ln), min(total_lines, end_ln) + 1)
+        ]
+    else:
+        indexed = [(i + 1, line) for i, line in enumerate(all_lines)]
+
+    # 2. Apply --match (with optional -C context lines)
+    if match_re is not None:
+        hit_positions = [idx for idx, (_, line) in enumerate(indexed) if match_re.search(line)]
+        if not hit_positions:
+            print(f"No lines matched '{match_pattern}'.")
+            return 0
+        kept_positions: set[int] = set()
+        for pos in hit_positions:
+            lo = max(0, pos - context)
+            hi = min(len(indexed) - 1, pos + context)
+            for p in range(lo, hi + 1):
+                kept_positions.add(p)
+        selected = [indexed[p] for p in sorted(kept_positions)]
+    else:
+        selected = indexed
+
+    # 3. Apply --head / --tail
+    if head is not None:
+        selected = selected[:head]
+    if tail is not None:
+        selected = selected[-tail:]
+
+    numbered = match_re is not None or parsed_range is not None
+    prev_ln: int | None = None
+    for ln_no, line in selected:
+        if numbered and context > 0 and prev_ln is not None and ln_no > prev_ln + 1:
+            print("--")
+        if numbered:
+            print(f"{ln_no}: {line}")
+        else:
+            print(line)
+        prev_ln = ln_no
 
     return 0

@@ -10,6 +10,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from atlas_cli.commands_read import (
+    bounded_tail_from_file,
+    compile_regex,
+    resolve_entity_scope,
+)
 from atlas_cli.digests import (
     CheckEval,
     DigestEngine,
@@ -27,9 +32,6 @@ from atlas_cli.model import (
     path_matches_prefix,
     update_frontmatter_fields,
 )
-
-MAX_TAIL_LINES = 40
-MAX_TAIL_BYTES = 4096
 
 
 def _load_checks_raw(root: Path) -> tuple[Path, dict[str, Any]]:
@@ -275,19 +277,6 @@ def _check_executable_available(cmd: str, root: Path) -> bool:
     return shutil.which(cmd) is not None
 
 
-def _bounded_tail(log_bytes: bytes) -> tuple[str, int]:
-    text = log_bytes.decode("utf-8", errors="replace")
-    lines = text.splitlines()
-    total_lines = len(lines)
-    tail_lines = lines[-MAX_TAIL_LINES:]
-    tail_text = "\n".join(tail_lines)
-    encoded = tail_text.encode("utf-8")
-    if len(encoded) > MAX_TAIL_BYTES:
-        encoded = encoded[-MAX_TAIL_BYTES:]
-        tail_text = encoded.decode("utf-8", errors="ignore")
-    return tail_text, total_lines
-
-
 def _select_affected_checks(
     ws: Workspace,
     engine: DigestEngine,
@@ -335,10 +324,25 @@ def cmd_run_checks(
     tier: str = "work",
     explicit_checks: list[str] | None = None,
     affected: bool = False,
+    scope_ids: list[str] | None = None,
+    match_pattern: str | None = None,
     base_rev: str | None = None,
     force: bool = False,
 ) -> int:
+    match_re, rx_err = compile_regex(match_pattern, "--match")
+    if rx_err:
+        print(f"Error: {rx_err}", file=sys.stderr)
+        return 1
+
     ws = load_workspace(root, load_archive_bodies=False)
+    scoped_checks: set[str] | None = None
+    if scope_ids:
+        scoped, scope_errs = resolve_entity_scope(ws, scope_ids)
+        if scope_errs:
+            print("Error: " + "; ".join(scope_errs), file=sys.stderr)
+            return 1
+        scoped_checks = scoped["checks"]
+
     engine = DigestEngine(ws)
     evals = {cid: evaluate_check(engine, chk) for cid, chk in sorted(ws.checks.items())}
 
@@ -364,6 +368,13 @@ def cmd_run_checks(
             if ev.check.accepted and (tier == "all" or ev.check.tier == "work")
         ]
 
+    # Narrow non-explicit selection with --scope and --match (accepted-only invariant preserved).
+    if not explicit_checks:
+        if scoped_checks is not None:
+            selected_ids = [cid for cid in selected_ids if cid in scoped_checks]
+        if match_re is not None:
+            selected_ids = [cid for cid in selected_ids if match_re.search(cid)]
+
     if not selected_ids:
         print("No matching checks to run.")
         return 0
@@ -375,7 +386,7 @@ def cmd_run_checks(
     vcs_rev = _current_vcs_rev(root)
 
     pass_count = 0
-    failures: list[tuple[str, CheckEval, Path | None, bytes]] = []
+    failures: list[tuple[str, CheckEval, Path | None]] = []
     blocked_list: list[tuple[str, CheckEval, str]] = []
     binding_stale_notes: list[str] = []
     manual_lines: list[str] = []
@@ -396,7 +407,7 @@ def cmd_run_checks(
                 label = mstate
             manual_lines.append(f"{cid}: {label}")
             if mstate == "manual-fail":
-                failures.append((cid, ev, None, b""))
+                failures.append((cid, ev, None))
             continue
 
         # Automated check
@@ -432,21 +443,18 @@ def cmd_run_checks(
                 arch_lines.append(f"{cid} (enforces: {', '.join(chk.enforces)} — blocked: {reason})")
             continue
 
-        # Reuse cached pass if not forced
+        # Reuse cached pass if not forced (do not read full log file into memory).
         cached = ev.receipt
         if not force and cached and cached.get("status") == "pass":
             status = "pass"
-            exit_code = 0
-            log_bytes = lpath.read_bytes() if lpath.is_file() else b""
         else:
-            proc = subprocess.run(
-                chk.argv,
-                cwd=root,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-            )
-            log_bytes = proc.stdout or b""
-            lpath.write_bytes(log_bytes)
+            with lpath.open("wb") as log_file:
+                proc = subprocess.run(
+                    chk.argv,
+                    cwd=root,
+                    stdout=log_file,
+                    stderr=subprocess.STDOUT,
+                )
             exit_code = proc.returncode
             status = "pass" if exit_code == 0 else "fail"
             rec = {
@@ -471,7 +479,7 @@ def cmd_run_checks(
         else:
             if ev.binding_stale:
                 binding_stale_notes.append(f"{cid}: ⚠ binding-stale (fail)")
-            failures.append((cid, ev, lpath, log_bytes))
+            failures.append((cid, ev, lpath))
             if chk.enforces:
                 arch_lines.append(f"{cid} (enforces: {', '.join(chk.enforces)} — {'binding-stale (fail)' if ev.binding_stale else 'fail'})")
 
@@ -491,15 +499,17 @@ def cmd_run_checks(
         tag = f"{prefix} (blocked: {reason})" if prefix else f"blocked ({reason})"
         print(f"  ⚠ {cid}: {tag}")
 
-    for idx, (cid, ev, lpath, log_bytes) in enumerate(failures):
+    printed_tail = False
+    for cid, ev, lpath in failures:
         state_lbl = "⚠ binding-stale (fail)" if ev.binding_stale else ("manual-fail" if ev.check.mode == "manual" else "fail")
-        if lpath is not None:
-            tail, total_lines = _bounded_tail(log_bytes)
+        if lpath is not None and lpath.is_file():
+            tail, total_lines = bounded_tail_from_file(lpath)
             print(f"  ✗ {cid}: {state_lbl} ({total_lines} lines, log: {ws.relpath(lpath)})")
-            if idx == 0 and tail:
+            if not printed_tail and tail:
                 print("--- failure log tail (last <=40 lines / <=4 KiB) ---")
                 print(tail)
-                print("--- end log tail ---")
+                print(f"--- end log tail (inspect selectively: atlas log {cid} --match <regex>) ---")
+                printed_tail = True
         else:
             print(f"  ✗ {cid}: {state_lbl}")
 

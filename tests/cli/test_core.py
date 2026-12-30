@@ -67,6 +67,7 @@ class TestSlice5aCore(unittest.TestCase):
             "07-worker-breach-and-log-flood",
             "08-superseded-adr-and-spike-resume",
             "09-proposal-roadmap-and-check-change",
+            "10-scale-and-blast-radius",
         ]
         for scen in clean_scenarios:
             with self.subTest(scenario=scen), tempfile.TemporaryDirectory() as tmp:

@@ -14,7 +14,7 @@ from atlas_cli.commands_core import (
     cmd_next_id,
     cmd_repair_id,
 )
-from atlas_cli.commands_read import cmd_affected, cmd_find, cmd_show, cmd_status
+from atlas_cli.commands_read import cmd_affected, cmd_find, cmd_log, cmd_show, cmd_status
 from atlas_cli.commands_write import (
     cmd_accept,
     cmd_check_add,
@@ -98,12 +98,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_status.add_argument("--failing", action="store_true", help="List failing requirements and checks")
     p_status.add_argument("--stale", action="store_true", help="List stale requirements and checks")
     p_status.add_argument("--unverified", action="store_true", help="List unverified, observed, and bound requirements")
+    p_status.add_argument("--scope", nargs="+", default=None, help="Filter to scope ID(s) (A####, A####:R#, M####, K####)")
+    p_status.add_argument("--match", default=None, help="Case-insensitive regex filter on ID/title")
 
     p_find = sub.add_parser(
         "find",
-        help="Case-insensitive tokenized AND search across active records and superseded decision tombstones",
+        help="Case-insensitive tokenized AND search (or --regex) across active records and superseded decision tombstones",
     )
-    p_find.add_argument("query", nargs="+", help="Search terms")
+    p_find.add_argument("query", nargs="+", help="Search terms or regular expression (with --regex)")
+    p_find.add_argument(
+        "--domain",
+        nargs="+",
+        default=None,
+        help="Restrict search to domain(s): compass, architecture (arch), decisions, knowledge, tracker, roadmap",
+    )
+    p_find.add_argument("-E", "--regex", action="store_true", help="Interpret query as a case-insensitive regex")
+    p_find.add_argument("--all", dest="show_all", action="store_true", help="List all matches even above 50")
 
     p_show = sub.add_parser(
         "show",
@@ -111,6 +121,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_show.add_argument("targets", nargs="+", metavar="<id|topic>", help="Entity ID(s), chk-<slug>, or Knowledge topic(s)")
     p_show.add_argument("--summary", action="store_true", help="Omit requirement bodies when showing an area")
+    p_show.add_argument("--match", default=None, help="Filter displayed R# sections inside an area by regex")
+
+    p_log = sub.add_parser(
+        "log",
+        help="Inspect cached automated check logs selectively (default: safe 40-line / 4-KiB tail)",
+    )
+    p_log.add_argument("check_id", metavar="<chk-id>", help="Automated check ID")
+    p_log.add_argument("--match", default=None, help="Case-insensitive regex filter (prints 1-based line numbers)")
+    p_log.add_argument("-C", "--context", type=int, default=0, help="Context lines around each --match hit (default: 0)")
+    p_log.add_argument("--tail", type=int, default=None, help="Show last N matching/selected lines")
+    p_log.add_argument("--head", type=int, default=None, help="Show first N matching/selected lines")
+    p_log.add_argument("--lines", dest="lines_range", default=None, help="1-based inclusive line range START:END")
 
     p_aff = sub.add_parser(
         "affected",
@@ -161,6 +183,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--tier", choices=["work", "all"], default="work")
     p_run.add_argument("--check", dest="checks", nargs="+", default=None)
     p_run.add_argument("--affected", action="store_true")
+    p_run.add_argument("--scope", nargs="+", default=None, help="Narrow accepted checks to scope ID(s) (A####, A####:R#, M####, K####)")
+    p_run.add_argument("--match", default=None, help="Case-insensitive regex filter on check ID")
     p_run.add_argument("--base", default=None)
     p_run.add_argument("--force", action="store_true")
 
@@ -299,11 +323,29 @@ def main(argv: list[str] | None = None) -> int:
             show_failing=args.failing,
             show_stale=args.stale,
             show_unverified=args.unverified,
+            scope_ids=args.scope,
+            match_pattern=args.match,
         )
     if args.command == "find":
-        return cmd_find(root, " ".join(args.query))
+        return cmd_find(
+            root,
+            " ".join(args.query),
+            domains=args.domain,
+            use_regex=args.regex,
+            show_all=args.show_all,
+        )
     if args.command == "show":
-        return cmd_show(root, args.targets, summary=args.summary)
+        return cmd_show(root, args.targets, summary=args.summary, match_pattern=args.match)
+    if args.command == "log":
+        return cmd_log(
+            root,
+            args.check_id,
+            match_pattern=args.match,
+            context=args.context,
+            tail=args.tail,
+            head=args.head,
+            lines_range=args.lines_range,
+        )
     if args.command == "affected":
         return cmd_affected(
             root,
@@ -354,6 +396,8 @@ def main(argv: list[str] | None = None) -> int:
             tier=args.tier,
             explicit_checks=args.checks,
             affected=args.affected,
+            scope_ids=args.scope,
+            match_pattern=args.match,
             base_rev=args.base,
             force=args.force,
         )

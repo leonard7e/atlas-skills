@@ -28,7 +28,13 @@ Help, `atlas guide` and validation errors explain fields, transitions and trigge
   + `log_path`), passing checks (`pass: N`), large file lists (`Unmapped paths`
   and per-module file lists grouped by directory or module), linked neighbors
   (one-line reference at most), `checks.json` (CLI-only), and overly broad
-  `find` queries (`> 50` matches → domain counts plus a narrowing hint).
+  `find` queries (`> 50` matches → domain counts plus a narrowing hint referencing
+  `--domain`, `--regex` and `--all`).
+- **Filter before truncating:** Rather than introducing new hard truncation
+  thresholds, read and check commands accept composable case-insensitive regex
+  and structural filters (`--regex`/`-E`, `--match <regex>`, `--domain`,
+  `--scope`, plus `atlas log`) to narrow large outputs. Invalid regexes or
+  unknown scope IDs exit `1`.
 
 Only expand bodies requested by ID or topic. Always count each warning category
 separately.
@@ -63,9 +69,10 @@ without bloating skill files.
 
 | Invocation | Result |
 | --- | --- |
-| `atlas status [--summary] [--issues] [--failing] [--stale] [--unverified]` | Default to the compact summary: `⚠ duplicate IDs detected — run atlas lint` if any collision exists (checking `archive/` filenames too), active roadmap stage (one line, if present), active area and module IDs + titles, exact counts (requirements, coverage, checks including `code-stale`, issues, open proposals) and lossless risk IDs (`blocker` issues and `failing`/`blocked`/`binding-stale` checks). `--unverified` matches `unverified`, `observed` and `bound`. |
-| `atlas find <query>` | Case-insensitive tokenized substring AND search across active titles and bodies, including requirements and roadmap stages. Return IDs or topics and titles, plus matching superseded decision tombstones. Above 50 matches, return domain counts and a narrowing hint. |
-| `atlas show <id\|topic...> [--summary]` | Full requested entries with **file path and line range** for Markdown edits (omitted for CLI-only `chk-<slug>`, which shows live drift/receipt status instead), plus one-line references to active neighbors, checks, `refs` decisions and `affects` Knowledge. For requirements, resolve inherited `arch` and display derived coverage. For areas, show active `R#` in full and `retired` as one-line tombstones (`--summary` omits requirement bodies). Supports `A####`, `A####:R#`, `M####`, `K####`, `D####`, `I####`, `P####`, `S#`, `chk-<slug>` and Knowledge topics. |
+| `atlas status [--summary] [--issues] [--failing] [--stale] [--unverified] [--scope <id...>] [--match <regex>]` | Default to the compact summary: `⚠ duplicate IDs detected — run atlas lint` if any collision exists (global, checking `archive/` filenames too), active roadmap stage (one line, if present), optional `Scope:` header when `--scope` is set, active area and module IDs + titles, exact counts (requirements, coverage, checks including `code-stale`, issues, open proposals) and lossless risk IDs (`blocker` issues and `failing`/`blocked`/`binding-stale` checks). `--scope` (`A####`, `A####:R#`, `M####`, `K####`) and `--match <regex>` (case-insensitive on ID/title) apply uniformly to both the default summary and filtered list views. List views are not hard-truncated; large unfiltered lists may append a one-line filter hint. `--unverified` matches `unverified`, `observed` and `bound`. |
+| `atlas find <query> [--domain <name...>] [--regex\|-E] [--all]` | Case-insensitive tokenized substring AND search across active titles and bodies, including requirements and roadmap stages. `--domain` restricts matching to one or more domains (`compass`, `architecture` or alias `arch`, `decisions`, `knowledge`, `tracker`, `roadmap`). `--regex`/`-E` interprets `<query>` as a case-insensitive regular expression. Return IDs or topics and titles, plus matching superseded decision tombstones. Above 50 matches (unless `--all` is passed), return domain counts and a narrowing hint citing `--domain`, `--regex` and `--all`. |
+| `atlas show <id\|topic...> [--summary] [--match <regex>]` | Full requested entries with **file path and line range** for Markdown edits (omitted for CLI-only `chk-<slug>`, which shows live drift/receipt status instead), plus one-line references to active neighbors, checks, `refs` decisions and `affects` Knowledge. For requirements, resolve inherited `arch` and display derived coverage. For areas, show active `R#` in full and `retired` as one-line tombstones (`--summary` omits requirement bodies; `--match <regex>` filters displayed `R#` sections on ID, title or body while preserving file/line ranges). Supports `A####`, `A####:R#`, `M####`, `K####`, `D####`, `I####`, `P####`, `S#`, `chk-<slug>` and Knowledge topics. |
+| `atlas log <chk-id> [--match <regex>] [-C <N>] [--tail <N>] [--head <N>] [--lines <A:B>]` | Read-only inspection of cached logs under `.agents/atlas/.cache/logs/` for an automated check. Without filter flags, print the safe tail (last 40 lines / 4 KiB), total line count, repository-relative `log_path`, and a one-line filter hint. If no log exists for the current `composite_digest`, fall back to the latest cached log for `<chk-id>` with `⚠ showing latest cached log (receipt is stale)` (exit `1` if no cached log exists or the regex/range is invalid). `--match <regex>` prints 1-based line-numbered matches (case-insensitive, with optional `-C <N>` context lines, combinable with `--tail`/`--head`). `--lines <A:B>` prints 1-based inclusive line ranges. |
 
 ### Historical lookup
 
@@ -111,8 +118,12 @@ ignore-aware file listing only for backends needed by projects.
   outside module ownership under `Unmapped paths:` without a warning, grouping
   large lists by directory. Exclude registered `check_files`, `global_inputs`
   and `.agents/atlas/` from `Unmapped paths:`.
-- `--summary` omits file lists. `--details` enumerates all affected files and
-  checks, including invalidations beyond the displayed dependency depth.
+- `--summary` omits file lists and summarizes routine `code-stale` and
+  `affected unrun bound` check lists as counts while keeping `Touched modules`,
+  `⚠` markers, and every `failing`, `blocked` and `binding-stale` check
+  lossless. `--details` enumerates all affected files and checks, including
+  invalidations beyond the displayed dependency depth. `--scope` remains
+  strictly a boundary-breach check (it does not filter out-of-scope results).
 
 ### Attention markers
 
@@ -140,7 +151,7 @@ atlas check add <chk-id> --mode automated|manual --tier work|release [--reqs <id
 atlas check set <chk-id> [--tier ...] [--reqs ...] [--enforces ...] [--argv ...] [--check-files ...] [--requires ...] [--prompt ...] [--runbook ...]
 atlas check remove <chk-id>
 atlas check global-inputs [--set <path...> | --clear]
-atlas run-checks [--tier work|all] [--check <id...>] [--affected] [--base <rev>] [--force]
+atlas run-checks [--tier work|all] [--check <id...>] [--affected] [--scope <id...>] [--match <regex>] [--base <rev>] [--force]
 atlas accept <chk-id...> [--manual pass|fail|skipped [--note "..."]]
 ```
 
@@ -158,8 +169,12 @@ candidates (`accepted: false`). Within the chosen `--tier`,
 `depends-on`, `forbids` targets, `K####` pointers, `check_files`,
 `global_inputs`) intersect the changed paths or whose per-requirement
 `spec_digests` / `def_digest` drifted, **plus** any currently `code-stale`,
-`binding-stale` or `failing` bound checks in that tier. Reuse matching cached
-passes unless `--force` is set. Follow
+`binding-stale` or `failing` bound checks in that tier. `--scope <id...>`
+(`A####`, `A####:R#`, `M####`, `K####`) and `--match <regex>` (case-insensitive
+filter on check ID) further narrow selection within the chosen `--tier`
+(combinable with `--affected`) and select **only** `accepted: true` checks;
+unaccepted candidates still require explicit `--check <id>`. Reuse matching
+cached passes unless `--force` is set. Follow
 [execution rules](VERIFICATION.md#check-execution) for prerequisites and evidence.
 
 After [human approval](WORKFLOWS.md#human-decisions), `atlas accept` updates
@@ -183,9 +198,11 @@ automated passes as `pass: N`; list every `fail`, `blocked` (with reason) and
 `binding-stale` check explicitly. Manual checks show `manual-pass`,
 `manual-fail`, `manual-skipped`, `manual-pending` or `manual-stale`.
 Architecture checks show `enforces: M#### — <status>`. For failures, print one
-representative log tail for the first failing check (last 40 lines, at most
-4 KiB) and print total line count + repository-relative `log_path` for every
-failing check. Retain each full log locally.
+representative log tail for the first failing **automated** check with a log
+(even if a `manual-fail` precedes it; last 40 lines, at most 4 KiB) with a
+one-line footer hint pointing to `atlas log <chk-id> --match <regex>`, and print
+total line count + repository-relative `log_path` for every failing automated
+check. Retain each full log locally.
 
 | Exit | Condition |
 | --- | --- |
@@ -251,5 +268,7 @@ Working-tree discrepancies produce non-blocking warnings. Emit targeted
   warning `⚠ M#### carves out paths from M#### — review affected R#, K#### pointers, and add depends-on only if parent uses child`.
 - During partial adoption, an orphan module is informational. It has no
   requirement references and no incoming `enforces`, `forbids` or accepted
-  decision `refs`. Surface orphan drafts and high untriaged issue counts as
-  hygiene indicators without quotas.
+  decision `refs`. Group multiple informational orphan module notices
+  losslessly into one compact line listing all orphan module IDs. Surface
+  orphan drafts and high untriaged issue counts as hygiene indicators without
+  quotas.

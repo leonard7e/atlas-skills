@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +33,28 @@ EXCLUDED_TOP_DIRS = {
     "__pycache__",
     ".venv",
 }
+
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def iter_check_cache_files(directory: Path, check_id: str, suffix: str) -> list[Path]:
+    """Return cache files matching exactly '<check_id>-<64 lowercase hex><suffix>'."""
+    if not directory.is_dir():
+        return []
+    prefix = f"{check_id}-"
+    prefix_len = len(prefix)
+    suffix_len = len(suffix)
+    matches: list[Path] = []
+    for p in directory.glob(f"{prefix}*{suffix}"):
+        if not p.is_file():
+            continue
+        name = p.name
+        if not (name.startswith(prefix) and name.endswith(suffix)):
+            continue
+        digest_part = name[prefix_len : len(name) - suffix_len]
+        if _HEX64_RE.match(digest_part):
+            matches.append(p)
+    return matches
 
 
 def sha256_hex(data: bytes) -> str:
@@ -358,10 +381,8 @@ class DigestEngine:
 
     def has_older_receipt(self, check_id: str, current_composite: str) -> bool:
         receipts_dir = self.ws.atlas_dir / ".cache" / "receipts"
-        if not receipts_dir.is_dir():
-            return False
         cur_name = f"{check_id}-{current_composite.removeprefix('sha256:')}.json"
-        for p in receipts_dir.glob(f"{check_id}-*.json"):
+        for p in iter_check_cache_files(receipts_dir, check_id, ".json"):
             if p.name != cur_name:
                 return True
         return False

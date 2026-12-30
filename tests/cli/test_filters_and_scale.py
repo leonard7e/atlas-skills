@@ -548,6 +548,205 @@ class TestFiltersAndScale(unittest.TestCase):
             for idx in range(3, 8):
                 self.assertIn(f"M000{idx}", orphan_lines[0])
 
+    def test_cache_prefix_collision_guard_in_log_and_has_older_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = copy_scenario("01-daily-work-loop", Path(tmp))
+            # Create two checks where one ID is a prefix of the other: chk-dsp vs chk-dsp-sat
+            for cid, msg in (("chk-dsp", "base dsp log"), ("chk-dsp-sat", "saturator log")):
+                add = run_atlas(
+                    repo,
+                    "check",
+                    "add",
+                    cid,
+                    "--mode",
+                    "automated",
+                    "--tier",
+                    "work",
+                    "--reqs",
+                    "A0001:R2",
+                    "--argv",
+                    sys.executable,
+                    "-c",
+                    f"print('{msg}')",
+                    "--check-files",
+                    "tests/test_gain.py",
+                )
+                self.assertEqual(add.returncode, 0, add.stderr)
+            self.assertEqual(run_atlas(repo, "accept", "chk-dsp", "chk-dsp-sat").returncode, 0)
+
+            # Run ONLY chk-dsp-sat so chk-dsp has NO log or receipt of its own
+            run_sat = run_atlas(repo, "run-checks", "--check", "chk-dsp-sat")
+            self.assertEqual(run_sat.returncode, 0, run_sat.stdout + run_sat.stderr)
+
+            # atlas log chk-dsp must NOT fall back to chk-dsp-sat's log
+            log_base = run_atlas(repo, "log", "chk-dsp")
+            self.assertEqual(log_base.returncode, 1)
+            self.assertIn("no cached log", log_base.stderr)
+            self.assertNotIn("saturator log", log_base.stdout)
+
+            # has_older_receipt must NOT mistake chk-dsp-sat's receipt for an older chk-dsp receipt
+            sys.path.insert(0, str(REPO_ROOT / "cli"))
+            from atlas_cli.digests import DigestEngine, evaluate_check
+            from atlas_cli.model import load_workspace
+
+            ws = load_workspace(repo, load_archive_bodies=False)
+            engine = DigestEngine(ws)
+            ev = evaluate_check(engine, ws.checks["chk-dsp"])
+            self.assertIsNotNone(ev.composite_digest)
+            self.assertFalse(engine.has_older_receipt("chk-dsp", ev.composite_digest))
+            self.assertEqual(ev.state, "bound")
+            self.assertFalse(ev.code_stale)
+
+            # Non-hex stale-looking file for chk-dsp must also be ignored
+            fake_log = repo / ".agents/atlas/.cache/logs" / "chk-dsp-nothex.log"
+            fake_log.write_text("wrong\n", encoding="utf-8")
+            fake_rcpt = repo / ".agents/atlas/.cache/receipts" / "chk-dsp-nothex.json"
+            fake_rcpt.write_text("{}\n", encoding="utf-8")
+            self.assertEqual(run_atlas(repo, "log", "chk-dsp").returncode, 1)
+            self.assertFalse(engine.has_older_receipt("chk-dsp", ev.composite_digest))
+
+    def test_atlas_log_rejects_match_only_flags_and_bounds_huge_single_line(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = copy_scenario("07-worker-breach-and-log-flood", Path(tmp))
+            # Single 100-KiB line with ENDMARKER at the end
+            script = "import sys; sys.stdout.write('X' * 100000 + 'ENDMARKER\\n'); sys.exit(1)"
+            run_atlas(repo, "check", "set", "chk-dsp-osc", "--argv", sys.executable, "-c", script)
+            run_atlas(repo, "accept", "chk-dsp-osc")
+            run_atlas(repo, "run-checks", "--check", "chk-dsp-osc")
+
+            # --max-matches and -C > 0 require --match
+            mm_err = run_atlas(repo, "log", "chk-dsp-osc", "--max-matches", "5")
+            self.assertEqual(mm_err.returncode, 1)
+            self.assertIn("--max-matches requires --match", mm_err.stderr)
+
+            ctx_err = run_atlas(repo, "log", "chk-dsp-osc", "-C", "2")
+            self.assertEqual(ctx_err.returncode, 1)
+            self.assertIn("-C/--context requires --match", ctx_err.stderr)
+
+            # --count without --match continues to work
+            cnt = run_atlas(repo, "log", "chk-dsp-osc", "--count")
+            self.assertEqual(cnt.returncode, 0, cnt.stderr)
+            self.assertIn("Selected lines: 1", cnt.stdout)
+
+            # --tail 1 and --lines 1:1 cap the 100-KiB line
+            t1 = run_atlas(repo, "log", "chk-dsp-osc", "--tail", "1")
+            self.assertEqual(t1.returncode, 0, t1.stderr)
+            self.assertIn("[line truncated:", t1.stdout)
+            self.assertLessEqual(len(t1.stdout.encode("utf-8")), 5120)
+
+            l1 = run_atlas(repo, "log", "chk-dsp-osc", "--lines", "1:1")
+            self.assertEqual(l1.returncode, 0, l1.stderr)
+            self.assertIn("1: ", l1.stdout)
+            self.assertIn("[line truncated:", l1.stdout)
+            self.assertLessEqual(len(l1.stdout.encode("utf-8")), 5120)
+
+            # --match ENDMARKER centers window so ENDMARKER stays visible while still capped
+            matched = run_atlas(repo, "log", "chk-dsp-osc", "--match", "ENDMARKER")
+            self.assertEqual(matched.returncode, 0, matched.stderr)
+            self.assertIn("ENDMARKER", matched.stdout)
+            self.assertIn("... [truncated] ", matched.stdout)
+            self.assertIn("[line truncated:", matched.stdout)
+            self.assertLessEqual(len(matched.stdout.encode("utf-8")), 5120)
+
+            # Also verify --match windowing with multibyte UTF-8 characters
+            logs_dir = repo / ".agents/atlas/.cache/logs"
+            log_file = next(logs_dir.glob("chk-dsp-osc-*.log"))
+            log_file.write_text("é" * 5000 + "UTF8HIT" + "é" * 5000 + "\n", encoding="utf-8")
+            mb = run_atlas(repo, "log", "chk-dsp-osc", "--match", "UTF8HIT")
+            self.assertEqual(mb.returncode, 0, mb.stderr)
+            self.assertIn("UTF8HIT", mb.stdout)
+            self.assertLessEqual(len(mb.stdout.encode("utf-8")), 5120)
+
+    def test_status_match_keeps_linked_checks_visible_via_reqs_and_enforces(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = copy_scenario("01-daily-work-loop", Path(tmp))
+            # Add a failing check linked via reqs to A0001:R2 (whose title mentions 'clamp' / check ID does not)
+            run_atlas(
+                repo,
+                "check",
+                "add",
+                "chk-xyz-alpha",
+                "--mode",
+                "automated",
+                "--tier",
+                "work",
+                "--reqs",
+                "A0001:R2",
+                "--argv",
+                sys.executable,
+                "-c",
+                "import sys; sys.exit(1)",
+                "--check-files",
+                "tests/test_gain.py",
+            )
+            # Add a failing architecture check enforcing M0001 (check ID does not mention module title)
+            run_atlas(
+                repo,
+                "check",
+                "add",
+                "chk-arch-guard",
+                "--mode",
+                "automated",
+                "--tier",
+                "work",
+                "--enforces",
+                "M0001",
+                "--argv",
+                sys.executable,
+                "-c",
+                "import sys; sys.exit(1)",
+                "--check-files",
+                "tests/test_gain.py",
+            )
+            self.assertEqual(run_atlas(repo, "accept", "chk-xyz-alpha", "chk-arch-guard").returncode, 0)
+            r_chk = run_atlas(repo, "run-checks", "--check", "chk-xyz-alpha", "chk-arch-guard")
+            self.assertEqual(r_chk.returncode, 1)
+
+            # Read actual R2 title keyword and M0001 title keyword from fixture
+            area_text = next((repo / ".agents/atlas/compass").glob("A0001-*.md")).read_text(encoding="utf-8")
+            r2_line = next(ln for ln in area_text.splitlines() if ln.startswith("## R2:"))
+            req_keyword = r2_line.split(":", 1)[1].strip().split()[-1]
+
+            mod_text = next((repo / ".agents/atlas/architecture").glob("M0001-*.md")).read_text(encoding="utf-8")
+            mod_title = next(ln for ln in mod_text.splitlines() if ln.startswith("title:")).split(":", 1)[1].strip()
+            mod_keyword = mod_title.split()[0]
+
+            # Matching requirement title keeps chk-xyz-alpha visible in summary and --failing
+            st_req = run_atlas(repo, "status", "--match", req_keyword)
+            self.assertEqual(st_req.returncode, 0, st_req.stderr)
+            self.assertIn("Checks (", st_req.stdout)
+            self.assertIn("⚠ Risk checks:", st_req.stdout)
+            self.assertIn("chk-xyz-alpha [fail]", st_req.stdout)
+
+            st_req_fail = run_atlas(repo, "status", "--failing", "--match", req_keyword)
+            self.assertEqual(st_req_fail.returncode, 0, st_req_fail.stderr)
+            self.assertIn("chk-xyz-alpha [fail]", st_req_fail.stdout)
+
+            # Matching module title keeps chk-arch-guard visible via enforces in summary and --failing
+            st_mod = run_atlas(repo, "status", "--match", mod_keyword)
+            self.assertEqual(st_mod.returncode, 0, st_mod.stderr)
+            self.assertIn("Checks (", st_mod.stdout)
+            self.assertIn("⚠ Risk checks:", st_mod.stdout)
+            self.assertIn("chk-arch-guard [fail]", st_mod.stdout)
+
+            st_mod_fail = run_atlas(repo, "status", "--failing", "--match", mod_keyword)
+            self.assertEqual(st_mod_fail.returncode, 0, st_mod_fail.stderr)
+            self.assertIn("chk-arch-guard [fail]", st_mod_fail.stdout)
+
+    def test_guide_checks_and_affected_help_clarity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path(tmp)
+            g = run_atlas(cwd, "guide", "checks")
+            self.assertEqual(g.returncode, 0, g.stderr)
+            self.assertIn("atlas log", g.stdout)
+            self.assertIn("--scope", g.stdout)
+            self.assertIn("--match", g.stdout)
+
+            h = run_atlas(cwd, "affected", "--help")
+            self.assertEqual(h.returncode, 0, h.stderr)
+            self.assertIn("Audit boundary", h.stdout)
+            self.assertIn("without filtering", h.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

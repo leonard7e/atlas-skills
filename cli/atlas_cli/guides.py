@@ -205,9 +205,13 @@ atlas check add chk-gain-clamp --mode automated --tier work \\
   --reqs A0001:R2 --argv python3 -m pytest -q tests/test_gain.py \\
   --check-files tests/test_gain.py --requires python3
 
-# Run candidate explicitly, then affected suite
+# Run candidate explicitly, then affected or scoped suite
 atlas run-checks --check chk-gain-clamp
 atlas run-checks --affected
+atlas run-checks --scope M0001 --match <regex>
+
+# Inspect cached logs for an automated check
+atlas log chk-gain-clamp --match <regex> [-C N] [--max-matches N|--count]
 
 # Modify check definition or global inputs
 atlas check set chk-gain-clamp --tier release

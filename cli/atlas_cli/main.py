@@ -142,7 +142,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_aff.add_argument("--paths", nargs="+", default=None, help="Explicit paths or 'changed' (default: changed)")
     p_aff.add_argument("--base", default=None, help="Base VCS revision for merge-base diff + working tree")
-    p_aff.add_argument("--scope", nargs="+", default=None, help="Allowed scope IDs (M####, K####, A####, A####:R#)")
+    p_aff.add_argument("--scope", nargs="+", default=None, help="Audit boundary: flag edits outside these IDs (M####, K####, A####, A####:R#) without filtering output")
     p_aff.add_argument("--depth", type=int, default=1, help="Downstream depends-on display depth (default: 1)")
     p_aff.add_argument("--summary", action="store_true", help="Omit file lists")
     p_aff.add_argument("--details", action="store_true", help="Enumerate all affected files without grouping")

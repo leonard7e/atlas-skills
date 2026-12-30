@@ -13,6 +13,7 @@ from atlas_cli.digests import (
     derive_requirement_coverage,
     discover_changed_paths,
     evaluate_check,
+    iter_check_cache_files,
 )
 from atlas_cli.model import (
     Module,
@@ -192,10 +193,30 @@ def cmd_status(
         if (scoped is None or rid in scoped["reqs"]) and id_title_matches(rid, r.title)
     }
     cov_map = {rid: full_cov_map[rid] for rid in sorted(active_reqs)}
+    matched_mod_ids = {
+        m.id
+        for m in ws.modules.values()
+        if m.status != "superseded"
+        and (scoped is None or m.id in scoped["modules"])
+        and id_title_matches(m.id, m.title)
+    }
+    matched_contract_ids = {
+        k.id
+        for k in ws.contracts.values()
+        if k.status != "superseded"
+        and (scoped is None or k.id in scoped["contracts"])
+        and id_title_matches(k.id, k.title)
+    }
+    matched_enforce_targets = matched_mod_ids | matched_contract_ids
     shown_evals = {
         cid: ev
         for cid, ev in sorted(all_evals.items())
-        if (scoped is None or cid in scoped["checks"]) and id_title_matches(cid, "")
+        if (scoped is None or cid in scoped["checks"])
+        and (
+            id_title_matches(cid, "")
+            or any(rid in active_reqs for rid in ev.check.reqs)
+            or any(tid in matched_enforce_targets for tid in ev.check.enforces)
+        )
     }
     shown_issues = {
         iid: iss
@@ -1047,6 +1068,70 @@ def _parse_lines_range(spec: str) -> tuple[tuple[int, int] | None, str | None]:
     return (start, end), None
 
 
+def _count_file_lines(path: Path) -> int:
+    """Count lines in a file in 64 KiB binary chunks without loading it into RAM."""
+    newlines = 0
+    saw_bytes = False
+    last_byte = b""
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(65536)
+            if not chunk:
+                break
+            saw_bytes = True
+            newlines += chunk.count(b"\n")
+            last_byte = chunk[-1:]
+    if not saw_bytes:
+        return 0
+    return newlines + (0 if last_byte == b"\n" else 1)
+
+
+def _bound_log_line(
+    line: str,
+    match_re: re.Pattern[str] | None = None,
+    max_bytes: int = MAX_TAIL_BYTES,
+) -> str:
+    """Bound a single log line to max_bytes UTF-8 bytes, centering around --match when possible."""
+    raw = line.encode("utf-8", errors="replace")
+    if len(raw) <= max_bytes:
+        return line
+    total_bytes = len(raw)
+    if match_re is not None:
+        m = match_re.search(line)
+        if m is not None:
+            start_b = len(line[: m.start()].encode("utf-8", errors="replace"))
+            end_b = len(line[: m.end()].encode("utf-8", errors="replace"))
+            if end_b <= max_bytes:
+                snippet = raw[:max_bytes].decode("utf-8", errors="ignore")
+                return f"{snippet} ... [line truncated: {total_bytes} bytes]"
+            if end_b - start_b >= max_bytes:
+                win_start = start_b
+                win_end = min(total_bytes, start_b + max_bytes)
+            else:
+                center = (start_b + end_b) // 2
+                win_start = max(0, center - max_bytes // 2)
+                win_end = min(total_bytes, win_start + max_bytes)
+                if win_end - win_start < max_bytes:
+                    win_start = max(0, win_end - max_bytes)
+                if win_start > start_b:
+                    win_start = start_b
+                    win_end = min(total_bytes, win_start + max_bytes)
+                elif win_end < end_b:
+                    win_end = end_b
+                    win_start = max(0, win_end - max_bytes)
+            snippet = raw[win_start:win_end].decode("utf-8", errors="ignore")
+            prefix = "... [truncated] " if win_start > 0 else ""
+            if win_end < total_bytes:
+                suffix = f" ... [line truncated: {total_bytes} bytes]"
+            elif win_start > 0:
+                suffix = f" [line truncated: {total_bytes} bytes]"
+            else:
+                suffix = ""
+            return f"{prefix}{snippet}{suffix}"
+    snippet = raw[:max_bytes].decode("utf-8", errors="ignore")
+    return f"{snippet} ... [line truncated: {total_bytes} bytes]"
+
+
 def cmd_log(
     root: Path,
     check_id: str,
@@ -1068,6 +1153,12 @@ def cmd_log(
         return 1
     if max_matches is not None and max_matches <= 0:
         print("Error: --max-matches must be > 0.", file=sys.stderr)
+        return 1
+    if max_matches is not None and match_re is None:
+        print("Error: --max-matches requires --match <regex>.", file=sys.stderr)
+        return 1
+    if context > 0 and match_re is None:
+        print("Error: -C/--context requires --match <regex>.", file=sys.stderr)
         return 1
     if tail is not None and tail <= 0:
         print("Error: --tail must be > 0.", file=sys.stderr)
@@ -1105,7 +1196,7 @@ def cmd_log(
 
     if log_path is None and logs_dir.is_dir():
         cached = sorted(
-            logs_dir.glob(f"{check_id}-*.log"),
+            iter_check_cache_files(logs_dir, check_id, ".log"),
             key=lambda p: (p.stat().st_mtime_ns, p.name),
             reverse=True,
         )
@@ -1130,6 +1221,7 @@ def cmd_log(
         and parsed_range is None
         and not count_only
         and max_matches is None
+        and context == 0
     )
     if no_filters:
         tail_text, total_lines = bounded_tail_from_file(log_path)
@@ -1142,68 +1234,144 @@ def cmd_log(
         )
         return 0
 
-    all_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-    total_lines = len(all_lines)
+    total_lines = _count_file_lines(log_path)
     print(f"Log: {ws.relpath(log_path)} ({total_lines} lines)")
 
-    # 1. Start with optional 1-based inclusive --lines window
-    if parsed_range is not None:
-        start_ln, end_ln = parsed_range
-        indexed = [
-            (ln_no, all_lines[ln_no - 1])
-            for ln_no in range(max(1, start_ln), min(total_lines, end_ln) + 1)
-        ]
-    else:
-        indexed = [(i + 1, line) for i, line in enumerate(all_lines)]
-
-    # 2. Apply --match (with optional --count / --max-matches / -C context lines)
-    truncated_hits_note: str | None = None
-    if match_re is not None:
-        hit_positions = [idx for idx, (_, line) in enumerate(indexed) if match_re.search(line)]
-        if count_only:
-            print(f"Matches for '{match_pattern}': {len(hit_positions)} matching line(s)")
-            return 0
-        if not hit_positions:
-            print(f"No lines matched '{match_pattern}'.")
-            return 0
-        total_hits = len(hit_positions)
-        if max_matches is not None and total_hits > max_matches:
-            hit_positions = hit_positions[:max_matches]
-            truncated_hits_note = (
-                f"... (showing first {max_matches} of {total_hits} matching line(s); "
-                "narrow --match or increase --max-matches)"
-            )
-        kept_positions: set[int] = set()
-        for pos in hit_positions:
-            lo = max(0, pos - context)
-            hi = min(len(indexed) - 1, pos + context)
-            for p in range(lo, hi + 1):
-                kept_positions.add(p)
-        selected = [indexed[p] for p in sorted(kept_positions)]
-    else:
-        if count_only:
-            print(f"Selected lines: {len(indexed)}")
-            return 0
-        selected = indexed
-
-    # 3. Apply --head / --tail
-    if head is not None:
-        selected = selected[:head]
-    if tail is not None:
-        selected = selected[-tail:]
-
+    start_ln, end_ln = parsed_range if parsed_range is not None else (1, total_lines)
     numbered = match_re is not None or parsed_range is not None
-    prev_ln: int | None = None
-    for ln_no, line in selected:
-        if numbered and context > 0 and prev_ln is not None and ln_no > prev_ln + 1:
-            print("--")
-        if numbered:
-            print(f"{ln_no}: {line}")
-        else:
-            print(line)
-        prev_ln = ln_no
 
-    if truncated_hits_note:
-        print(truncated_hits_note)
+    if match_re is None:
+        if count_only:
+            if parsed_range is None:
+                selected_count = total_lines
+            else:
+                selected_count = max(0, min(end_ln, total_lines) - max(1, start_ln) + 1)
+            print(f"Selected lines: {selected_count}")
+            return 0
+
+        if head is None and tail is None:
+            with log_path.open("r", encoding="utf-8", errors="replace") as fh:
+                for ln_no, raw_line in enumerate(fh, 1):
+                    if ln_no < start_ln:
+                        continue
+                    if ln_no > end_ln:
+                        break
+                    bounded = _bound_log_line(raw_line.rstrip("\r\n"), None)
+                    print(f"{ln_no}: {bounded}" if numbered else bounded)
+            return 0
+
+        if tail is not None and head is None:
+            tail_buf: deque[tuple[int, str]] = deque(maxlen=tail)
+            with log_path.open("r", encoding="utf-8", errors="replace") as fh:
+                for ln_no, raw_line in enumerate(fh, 1):
+                    if ln_no < start_ln:
+                        continue
+                    if ln_no > end_ln:
+                        break
+                    tail_buf.append((ln_no, _bound_log_line(raw_line.rstrip("\r\n"), None)))
+            selected = list(tail_buf)
+        else:
+            head_buf: list[tuple[int, str]] = []
+            with log_path.open("r", encoding="utf-8", errors="replace") as fh:
+                for ln_no, raw_line in enumerate(fh, 1):
+                    if ln_no < start_ln:
+                        continue
+                    if ln_no > end_ln:
+                        break
+                    head_buf.append((ln_no, _bound_log_line(raw_line.rstrip("\r\n"), None)))
+                    if len(head_buf) >= head:
+                        break
+            selected = head_buf[-tail:] if tail is not None else head_buf
+
+        for ln_no, bounded in selected:
+            print(f"{ln_no}: {bounded}" if numbered else bounded)
+        return 0
+
+    # Filtered --match streaming path
+    if count_only:
+        hits = 0
+        with log_path.open("r", encoding="utf-8", errors="replace") as fh:
+            for ln_no, raw_line in enumerate(fh, 1):
+                if ln_no < start_ln:
+                    continue
+                if ln_no > end_ln:
+                    break
+                if match_re.search(raw_line.rstrip("\r\n")):
+                    hits += 1
+        print(f"Matches for '{match_pattern}': {hits} matching line(s)")
+        return 0
+
+    is_streaming_direct = head is None and tail is None
+    total_hits = 0
+    kept_hits = 0
+    pre_ctx: deque[tuple[int, str]] = deque(maxlen=context)
+    post_remaining = 0
+    last_emitted_ln = 0
+    prev_ln: int | None = None
+    tail_buf_m: deque[tuple[int, str]] = deque(maxlen=tail) if (tail is not None and head is None) else deque()
+    head_buf_m: list[tuple[int, str]] = []
+
+    def emit(item_ln: int, item_bounded: str) -> None:
+        nonlocal last_emitted_ln, prev_ln
+        if item_ln <= last_emitted_ln:
+            return
+        last_emitted_ln = item_ln
+        if is_streaming_direct:
+            if context > 0 and prev_ln is not None and item_ln > prev_ln + 1:
+                print("--")
+            print(f"{item_ln}: {item_bounded}")
+            prev_ln = item_ln
+        elif tail is not None and head is None:
+            tail_buf_m.append((item_ln, item_bounded))
+        elif head is not None and len(head_buf_m) < head:
+            head_buf_m.append((item_ln, item_bounded))
+
+    with log_path.open("r", encoding="utf-8", errors="replace") as fh:
+        for ln_no, raw_line in enumerate(fh, 1):
+            if ln_no < start_ln:
+                continue
+            if ln_no > end_ln:
+                break
+            line = raw_line.rstrip("\r\n")
+            is_hit = bool(match_re.search(line))
+            if is_hit:
+                total_hits += 1
+                if max_matches is None or kept_hits < max_matches:
+                    kept_hits += 1
+                    if context > 0:
+                        for ctx_ln, ctx_bounded in pre_ctx:
+                            emit(ctx_ln, ctx_bounded)
+                        pre_ctx.clear()
+                    emit(ln_no, _bound_log_line(line, match_re))
+                    post_remaining = context
+                elif post_remaining > 0:
+                    emit(ln_no, _bound_log_line(line, None))
+                    post_remaining -= 1
+            elif post_remaining > 0:
+                emit(ln_no, _bound_log_line(line, None))
+                post_remaining -= 1
+            elif context > 0:
+                pre_ctx.append((ln_no, _bound_log_line(line, None)))
+
+            if max_matches is None and head is not None and len(head_buf_m) >= head:
+                break
+
+    if total_hits == 0:
+        print(f"No lines matched '{match_pattern}'.")
+        return 0
+
+    if not is_streaming_direct:
+        selected_m = list(tail_buf_m) if (tail is not None and head is None) else (head_buf_m[-tail:] if tail is not None else head_buf_m)
+        for ln_no, bounded in selected_m:
+            if context > 0 and prev_ln is not None and ln_no > prev_ln + 1:
+                print("--")
+            print(f"{ln_no}: {bounded}")
+            prev_ln = ln_no
+
+    if max_matches is not None and total_hits > max_matches:
+        print(
+            f"... (showing first {max_matches} of {total_hits} matching line(s); "
+            "narrow --match or increase --max-matches)"
+        )
 
     return 0
